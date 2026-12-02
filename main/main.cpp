@@ -716,7 +716,7 @@ extern "C" void app_main(void)
     //vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
 
     // log charging state every 30 seconds
-    /*
+    while(1) {
         I2cDevice *device = i2c->GetDevice("AXP2101");
 
         uint8_t msb = device->ReadRegister(0x34);
@@ -743,5 +743,4 @@ extern "C" void app_main(void)
 
         vTaskDelay(30000 / portTICK_PERIOD_MS); // delay 30 seconds
     }
-    */
 }
