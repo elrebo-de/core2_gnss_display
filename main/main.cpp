@@ -65,7 +65,7 @@ extern "C" void my_timer(lv_timer_t * timer)
 
     /* Use the user_data */
     std::string *allMessages = (std::string *)lv_timer_get_user_data(timer);
-    ESP_LOGD(tag.c_str(), "my_timer called with user data (length=%d)\n", allMessages->length());
+    ESP_LOGD(tag.c_str(), "my_timer called with user data (length=%d):\n%s", allMessages->length(), allMessages->c_str());
 
     int i;
 
@@ -81,6 +81,19 @@ extern "C" void my_timer(lv_timer_t * timer)
     int nrOfSats = 0;
 
     if (allMessages->length() > 0) {
+        // parse message $PAIR001
+        {
+            std::size_t position = allMessages->find("$PAIR001");
+            if(position != std::string::npos) {
+                std::stringstream pair010(allMessages->substr(position));
+
+                std::string segment;
+                std::getline(pair010, segment);
+
+                ESP_LOGI(tag.c_str(), "%s", segment.c_str());
+            }
+        }
+
         // parse message $GNVTG
         std::size_t position = allMessages->find("$GNVTG");
         if(position != std::string::npos) {
@@ -120,6 +133,7 @@ extern "C" void my_timer(lv_timer_t * timer)
             if(speedOverGroundKilometers.length() > 0) {
                 speed = std::stoi(speedOverGroundKilometers);
             }
+            ESP_LOGD(tag.c_str(), "GNVTG: speed: %d, angle: %d", speed, angle);
         }
 
         // parse message $GNRMC
@@ -198,6 +212,7 @@ extern "C" void my_timer(lv_timer_t * timer)
                 if(date.length() >= 6) {
                     xdate = date.substr(0,2).append(".").append(date.substr(2,2)).append(".").append(date.substr(4,2));
                 }
+                ESP_LOGD(tag.c_str(), "GNRMC: latDegMinSec: %s, latDeg: %s, lonDegMinSec: %s, lonDeg: %s, date: %s, time: %s", latitudeDegMinSec.c_str(), latitudeDeg.c_str(), longitudeDegMinSec.c_str(), longitudeDeg.c_str(), xdate.c_str(), xtime.c_str());
             }
             else {
                 ESP_LOGD(tag.c_str(),"$GNRMC not valid!");
@@ -250,8 +265,8 @@ extern "C" void my_timer(lv_timer_t * timer)
             if(numberOfSatellites.length() > 0) {
                 nrOfSats = std::stoi(numberOfSatellites);
             }
+            ESP_LOGD(tag.c_str(), "GNGGA: alt: %d, nrOfSats: %d", altitude, nrOfSats);
         }
-        ESP_LOGD(tag.c_str(), "speed: %d, angle: %d, alt: %d, latDegMinSec: %s, latDeg: %s, lonDegMinSec: %s, lonDeg: %s, date: %s, time: %s, nrOfSats: %d", speed, angle, altitude, latitudeDegMinSec.c_str(), latitudeDeg.c_str(), longitudeDegMinSec.c_str(), longitudeDeg.c_str(), xdate.c_str(), xtime.c_str(), nrOfSats);
 
         // 2. Das automatische Vormerken von Änderungen stoppen (Freeze)
 //*******        bsp_display_lock(0);
@@ -272,7 +287,7 @@ extern "C" void my_timer(lv_timer_t * timer)
         ESP_LOGD(tag.c_str(), "xtime_tz.length() = %d", xtime_tz.length());
 
         if( ( !isSynchronized && xdate.length() == 8 && xtime.length() == 8 ) ||
-            ( isSynchronized && ( (xtime_tz.length() == 0) || (gnssTimeCounter > 5 * 60) ) ) ) {
+            ( isSynchronized && ( (xtime_tz.length() == 0) || (gnssTimeCounter > 5 * 60 * 5) ) ) ) {
             // reset counter
             gnssTimeCounter = 0;
 
@@ -490,7 +505,7 @@ extern "C" void app_main(void)
     }
 
     // set log level to DEBUG for selected TAGs
-    // esp_log_level_set("CORE2 GNSS Display", ESP_LOG_DEBUG);
+    //esp_log_level_set("CORE2 GNSS Display", ESP_LOG_DEBUG);
     //esp_log_level_set("basic_map_display", ESP_LOG_DEBUG);
 
     ESP_LOGI(tag.c_str(), "Configure TimeAdjust");
@@ -538,18 +553,19 @@ extern "C" void app_main(void)
     // set i2c_master_bus_handle from already initialized i2c_master_bus
     i2c = new I2cMaster(std::string("I2C Master Bus"), bsp_i2c_get_handle());
 
+    #if CONFIG_BSP_PMU_AXP2101
     // Add the AXP2101 PMU device
     ESP_LOGI(tag.c_str(), "I2cDevice AXP2101 PMU");
     i2c->AddDevice(new I2cDevice(
         std::string("AXP2101 PMU"), // tag
         std::string("AXP2101"), // deviceName
         (i2c_addr_bit_len_t) I2C_ADDR_BIT_LEN_7, // devAddrLength
-        (uint16_t) 0x34, // deviceAddress
+        (uint16_t) 0x34, // deviceAddress of AXP2101 PMU
         (uint32_t) 400000 // sclSpeedHz
         )
     );
-
     ESP_LOGI(tag.c_str(), "AXP2101 I2C interface successfully established via esp_bsp!");
+    #endif
 
     ESP_LOGI(tag.c_str(), "Configure Display");
 
@@ -584,10 +600,10 @@ extern "C" void app_main(void)
            .backup_before_sleep = 0,
         },
     };
-    // we do not use the TX pin, because we are only reading from RX
+    // we use the TX pin to set the data frequency to 5 Hz
 
     // M5STACK CORE2 V1.1
-    const int uart_tx_pin = UART_PIN_NO_CHANGE; // pin 32 used for LC76G PPS signal
+    const int uart_tx_pin = 32;
     const int uart_rx_pin = 33;
 
     gnssUart = new GenericUart(
@@ -615,6 +631,20 @@ extern "C" void app_main(void)
     cfg.lvgl_port_cfg.task_stack = 10240;
 
     bsp_display_start_with_config(&cfg);
+
+    // Disable Speaker amplifier in PMU (to stop noise from speaker)
+    {
+        I2cDevice * pmu = i2c->GetDevice("AXP2101");
+        ESP_LOGI(tag.c_str(), "I2cDevice AXP2101: Disable Speaker amplifier (ALDO3)");
+        // ** Disable speaker amplifier **
+        // Read current LDO enable register (0x90) so LCD/Touch rails stay untouched
+        uint8_t reg_val = pmu->ReadRegister(0x90);
+        ESP_LOGI(tag.c_str(), "%x", reg_val);
+        // Clear bit 2 to turn off ALDO3 (speaker amplifier enable)
+        reg_val &= ~(1 << 2);
+        ESP_LOGI(tag.c_str(), "%x", reg_val);
+        ESP_ERROR_CHECK(pmu->WriteRegister(0x90, reg_val));
+    }
 
     bsp_display_brightness_set(brightness_value);
 
@@ -677,15 +707,35 @@ extern "C" void app_main(void)
     lv_gnss_settings_init(t3, powerOffCb, brightnessSliderCb, brightness_value);
     set_brightness(brightness_value);
 
-    lv_timer_t * timer = lv_timer_create(my_timer, 1000,  (void *)&allMessages);
+    // read LC76G data at 5 Hz rate
+    lv_timer_t * timer = lv_timer_create(my_timer, 200, (void *)&allMessages);
+
+    // send PAIR command hot start (using all available data)
+    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR004*3E\r\n"));
+    vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
+
+    // send PAIR command to disable GLL records
+    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,1,0*3F\r\n"));
+    vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+
+    // send PAIR command to disable GSA records
+    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,2,0*3C\r\n"));
+    vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+
+
+    // send PAIR command to disable GSV records
+    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,3,0*3D\r\n"));
+    vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+
+    // send PAIR command to set 5Hz update rate
+    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,200*21\r\n"));
+    vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
+
+    // alternative: send PAIR command to set 1Hz update rate
+    //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,1000*12\r\n"));
+    //vTaskDelay(10 / portTICK_PERIOD_MS); // delay 10 ms
 
     // log charging state every 30 seconds
-    while(1) {
-        bsp_display_lock(0);
-        lv_timer_handler(); /* In älteren LVGL-Versionen: lv_task_handler(); */
-        bsp_display_unlock();
-        usleep(5000);       /* Kleine Pause (z. B. 5ms) */
-    }
     /*
         I2cDevice *device = i2c->GetDevice("AXP2101");
 

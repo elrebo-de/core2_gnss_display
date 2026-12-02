@@ -667,7 +667,7 @@ void map_display_set_center_from_gps(double lat, double lon)
 
     // Scroll the window panel itself to the center the marker position
     // Use LV_ANIM_ON if you want a smooth sliding transition on load
-    lv_obj_scroll_to(map_container, marker_x - width/2, marker_y - height/2, LV_ANIM_ON);
+    lv_obj_scroll_to(map_container, marker_x - width/2, marker_y - height/2, LV_ANIM_OFF);
 
     // update marker object
     lv_obj_set_pos(marker, marker_x, marker_y);
