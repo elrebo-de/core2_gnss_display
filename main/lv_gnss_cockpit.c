@@ -71,7 +71,6 @@ void lv_gnss_cockpit_set_current_values(int angle, int speed, int altitude, cons
     lv_label_set_text_fmt(anzahlSatelliten, "Nr of Sats: %d", nrOfSats);
     lv_obj_invalidate(anzahlSatelliten);
 
-    lv_refr_now(NULL);
     bsp_display_unlock();
 }
 

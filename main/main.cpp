@@ -268,12 +268,6 @@ extern "C" void my_timer(lv_timer_t * timer)
             ESP_LOGD(tag.c_str(), "GNGGA: alt: %d, nrOfSats: %d", altitude, nrOfSats);
         }
 
-        // 2. Das automatische Vormerken von Änderungen stoppen (Freeze)
-//*******        bsp_display_lock(0);
-//*******        lv_display_t *disp = lv_display_get_default();
-//*******        lv_display_enable_invalidation(disp, false);
-//*******        bsp_display_unlock();
-
         // increment gnssTimeCounter
         gnssTimeCounter++;
         ESP_LOGD(tag.c_str(), "gnssTimeCounter = %lu", gnssTimeCounter);
@@ -326,12 +320,6 @@ extern "C" void my_timer(lv_timer_t * timer)
         // set current cockpit values
         lv_gnss_cockpit_set_current_values(angle, speed, altitude, latitudeDegMinSec.c_str(), latitudeDeg.c_str(), longitudeDegMinSec.c_str(), longitudeDeg.c_str(), xdate_tz.c_str(), xtime_tz.c_str(), nrOfSats);
 
-        // 2. Das automatische Vormerken von Änderungen stoppen (Freeze)
-        bsp_display_lock(0);
-        lv_display_t *disp = lv_display_get_default();
-        lv_display_enable_invalidation(disp, false);
-        bsp_display_unlock();
-
         // set marker position, angle and speed and altitude in map
         if(sd_card) {
             double lat = 0.0;
@@ -348,14 +336,6 @@ extern "C" void my_timer(lv_timer_t * timer)
             }
             map_display_set_current_values(angle, speed, altitude, lat, lon, xtime_tz.substr(0,5).c_str());
         }
-
-        // 3. Invalidation wieder erlauben
-        bsp_display_lock(0);
-        lv_display_enable_invalidation(disp, true);
-        // 4. Einmalig manuell das Neuzeichnen aller geänderten Bereiche erzwingen
-        lv_refr_now(disp);
-        bsp_display_unlock();
-
     }
 }
 

@@ -307,9 +307,6 @@ void map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
         lv_obj_add_style(minusButton, &style_minusActive, LV_STATE_PRESSED);
     }
 
-    // update coordinates
-    lv_obj_update_layout(lv_screen_active());
-
     // Copyright notice
     uint32_t width = lv_obj_get_width(map_container);
     uint32_t height = lv_obj_get_height(map_container);
@@ -440,26 +437,24 @@ void map_display_set_current_values(int angle, int speed, int altitude, double l
 {
     bsp_display_lock(0);
     lv_label_set_text_fmt(tacho, "%3d km/h", speed);
+    lv_obj_invalidate(tacho);
     lv_label_set_text_fmt(hoehe, "%3d m asl", altitude);
+    lv_obj_invalidate(hoehe);
     if (speed > 2) {
         lv_image_set_rotation(arrow, angle * 10);
+        lv_obj_invalidate(arrow);
     }
     lv_label_set_text_fmt(time, "%s", xtime);
+    lv_obj_invalidate(time);
     lv_label_set_text_fmt(zoomlevel, "%2d", map_tiles_get_zoom(map_handle));
+    lv_obj_invalidate(zoomlevel);
 
     lv_display_t *disp = lv_display_get_default();
     if(lat != 0 && lon != 0) {
-        lv_refr_now(disp);
-        // 2. Das automatische Vormerken von Änderungen stoppen (Freeze)
-        lv_display_enable_invalidation(disp, false);
         bsp_display_unlock();
         map_display_set_center_from_gps(lat, lon);
         bsp_display_lock(0);
-        // 3. Invalidation wieder erlauben
-        lv_display_enable_invalidation(disp, true);
     }
-    // 4. Einmalig manuell das Neuzeichnen aller geänderten Bereiche erzwingen
-    lv_refr_now(disp);
     bsp_display_unlock();
 }
 
@@ -513,9 +508,6 @@ void map_display_load_location(double lat, double lon)
             bsp_display_unlock();
         }
     }
-    // update coordinates
-    lv_obj_update_layout(lv_screen_active());
-
     ESP_LOGI(tag.c_str(), "Map tiles loaded for location");
 }
 
@@ -599,9 +591,6 @@ void map_display_set_center_from_gps(double lat, double lon)
 
     bsp_display_lock(0);
 
-    // update coordinates
-    lv_obj_update_layout(lv_screen_active());
-
     // Check if GPS position is within inner half of outer tiles
     if (!map_tiles_is_gps_within_inner_half_of_outer_tiles(map_handle, lat, lon)) {
         bsp_display_unlock();
@@ -610,9 +599,6 @@ void map_display_set_center_from_gps(double lat, double lon)
         map_display_load_location(lat, lon);
         bsp_display_lock(0);
     }
-
-    // update coordinates
-    lv_obj_update_layout(lv_screen_active());
 
     // Convert GPS to tile coordinates
     double tile_x, tile_y;
@@ -656,9 +642,6 @@ void map_display_set_center_from_gps(double lat, double lon)
     ESP_LOGD(tag.c_str(), "GPS marker at (%.6f, %.6f) positioned at pixel (%d, %d)",
              lat, lon, marker_x, marker_y);
 
-    // update coordinates
-    lv_obj_update_layout(lv_screen_active());
-
     uint32_t width = lv_obj_get_width(map_container);
     uint32_t height = lv_obj_get_height(map_container);
 
@@ -674,9 +657,6 @@ void map_display_set_center_from_gps(double lat, double lon)
 
     // update arrow object
     lv_obj_set_pos(arrow, arrow_x, arrow_y);
-
-    // update coordinates
-    lv_obj_update_layout(lv_screen_active());
 
     bsp_display_unlock();
  }
