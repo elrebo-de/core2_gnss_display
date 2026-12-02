@@ -379,7 +379,7 @@ extern "C" void rx_task(void *arg)
     vTaskDelete(NULL);
 }
 
-// Callback-Funktion für den PowerOff Button click
+// Callback function for Power Off Button click
 extern "C" void powerOffCb(lv_event_t * e)
 {
     lv_event_code_t code = lv_event_get_code(e);
@@ -390,19 +390,15 @@ extern "C" void powerOffCb(lv_event_t * e)
         // wait a moment ...
         vTaskDelay(500 / portTICK_PERIOD_MS); // delay 0.5 seconds
 
-        // AXP2101: VBUS trennen und PowerOff
+        // AXP2101: disconnect VBUS and power off
         I2cDevice *device = i2c->GetDevice("AXP2101");
-        // disconnectVbus
-        uint8_t disconnectVbus[2] = {0x18, 0x0f};
-        ESP_ERROR_CHECK(device->Write(disconnectVbus, 2));
+        ESP_ERROR_CHECK(device->WriteRegister(0x18, 0x0f); // disconnect Vbus
         vTaskDelay(100 / portTICK_PERIOD_MS); // delay 0.1 seconds
-        // powerOff
-        uint8_t powerOff[2] = {0x10, 0x31};
-        ESP_ERROR_CHECK(device->Write(powerOff, 2));
+        ESP_ERROR_CHECK(device->WriteRegister(0x10, 0x31); // power off
     }
 }
 
-// Callback-Funktion für den Brightness slider release
+// Callback function for Brightness slider release
 extern "C" void brightnessSliderCb(lv_event_t * e)
 {
     lv_event_code_t code = lv_event_get_code(e);

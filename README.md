@@ -30,7 +30,11 @@ The Map view shows an OpenStreetMap with a marker at the current location. The m
 
 The direction of movement is shown with a darkred arrow at the marker position.
 
-The velocity and altitude are shown as well. 
+The velocity is shown at the top.
+
+The altitude is shown at the bottom.
+
+The current zoom level is shown in the top left corner.
 
 With the `+` and `-` buttons on the right side the map can be zoomed in and out.
 
@@ -38,7 +42,9 @@ The "Settings" view can be activated by pressing the tab "Settings".
 
 ![picture](IMG_5952.png "CORE2 GNSS Display Settings View")
 
-Currently no settings can be set, but the system can be powered off with the "Off" button at the top left corner.
+Currently a slider ist shown to change the brightness of the display between 15 and 100%
+
+The system can be powered off with the "Off" button at the top left corner.
 
 At the top right a battery and charging indicator is shown.
 
@@ -46,23 +52,22 @@ The Waveshare LC76G GNSS Module receives the satellite signals and as soon as it
  
 The standard setting of the LC76G is to send one puls per second. The standard baud rate of the UART is 115200 baud.
 
-In this project we do not need to transmit commands to the LC76G GNSS module, because we use the standard configuration. Therefore we only have to connect four lines and we can use the Grove port on the CORE2 SoC:
+In this project we transmit commands to the LC76G GNSS module to perform a hot start after boot, to disable unused NMEA sentences (to save bandwidth) and to set the data rate to 5 Hz. We use four lines of the LC76G connector and we can use the Grove port on the CORE2 SoC:
 
-| LC76G GNSS Module | Port A of CORE2 | Connection information                    |
-|:------------------|:----------------|:------------------------------------------|
-| VCC               | 5V              | 5V                                        |
-| GND               | G               | Ground                                    |
-| PPS               | G32             | connected to a GPIO button for PPS signal |
-| TX                | G33             | connected to RX line of UART              |
+| LC76G GNSS Module | Port A of CORE2 | Connection information        |
+|:------------------|:----------------|:------------------------------|
+| VCC               | 5V              | 5V                            |
+| GND               | G               | Ground                        |
+| RX                | G32             | connected to TX line of UART  |
+| TX                | G33             | connected to RX line of UART  |
 
-The project uses the component `elrebo-de/generic_button` to listen for the PPS signal.
+To transmit commands to the LC76G device and receive the GNSS data it uses the component `elrebo-de/generic_uart`. 
 
-For every PPS signal a BUTTON_SINGLE_CLICK event is triggered and the function `ppsSignalCb`
- is called.
+To communicate with the power management unit (PMU) of the M5STACK CORE2 V1.1 (an AXP2101 chip) to disable the speaker amplifier and to power off the system it uses the component `elrebo-de/i2c_master`.
 
-To receive the GNSS data it uses the component `elrebo-de/generic_uart`. 
+To store and retrieve data from non volatile flash storage it uses the component `elrebo-de/generic_nvsflash`.
 
-To power off the system it uses the I2C functionality of ESP-IDF.
+To set the system date and time to the values from the GNSS device it uses the component `elrebo-de/esp_time_adjust`. 
 
 ``` log
 I (1553) main_task: Calling app_main()
@@ -134,18 +139,22 @@ I (64173) CORE2 GNSS Display: Battery Voltage: 4110 mV, Charge State: Charging(2
 
 # Known problems
 
-* currently, the initial coordinates have to be set in the program code
-* system crashes unpredictably (potentially because of storage leaks) after about 20 minutes
+* There are UART FIFO buffer overflows. Possible solution: run LC76G UART on core 1 and use IRAM.
 
 # Next steps
 
-* improve storage model
+Strictly separate the data gathering from the lvgl rendering.
+
+* Data gathering should be event driven or timer driven.
+* The rendering of the gathered data should be driven by LVGL timer tasks.
 
 ## Cockpit view
 
 ## Map view
 
+* Switch map_tiles functionality to the new version 2.0.
+* Implement mode where the display does not follow the GPS signal and a button to re-focus (see new map_tiles functionality).
+
 ## Settings view
 
-* set Timezone
-* set initial zoom level
+* Implement a "record" function to record a route on the SD card.
