@@ -18,7 +18,6 @@
 #include "lv_gnss_settings.h" // settings components
 #include "basic_map_display.hpp" // map components
 
-#include "generic_button.hpp"
 #include "generic_uart.hpp"
 GenericUart *gnssUart; // pointer to GenericUart class
 
@@ -392,9 +391,9 @@ extern "C" void powerOffCb(lv_event_t * e)
 
         // AXP2101: disconnect VBUS and power off
         I2cDevice *device = i2c->GetDevice("AXP2101");
-        ESP_ERROR_CHECK(device->WriteRegister(0x18, 0x0f); // disconnect Vbus
+        ESP_ERROR_CHECK(device->WriteRegister(0x18, 0x0f)); // disconnect Vbus
         vTaskDelay(100 / portTICK_PERIOD_MS); // delay 0.1 seconds
-        ESP_ERROR_CHECK(device->WriteRegister(0x10, 0x31); // power off
+        ESP_ERROR_CHECK(device->WriteRegister(0x10, 0x31)); // power off
     }
 }
 
