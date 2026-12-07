@@ -1,10 +1,10 @@
-#include "basic_map_display.hpp"
+#include "lv_gnss_map_display.hpp"
 
 #include "generic_nvsflash.hpp"
 
 #include "bsp/esp-bsp.h"
 
-static std::string tag("basic_map_display");
+static std::string tag("lv_gnss_map_display");
 
 LV_IMAGE_DECLARE(arrow_up_11_20_a);
 LV_FONT_DECLARE(my_montserrat_14);
@@ -435,7 +435,6 @@ void map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
 
 void map_display_set_current_values(int angle, int speed, int altitude, double lat, double lon, const char* xtime)
 {
-    bsp_display_lock(0);
     lv_label_set_text_fmt(tacho, "%3d km/h", speed);
     lv_obj_invalidate(tacho);
     lv_label_set_text_fmt(hoehe, "%3d m asl", altitude);
@@ -449,13 +448,11 @@ void map_display_set_current_values(int angle, int speed, int altitude, double l
     lv_label_set_text_fmt(zoomlevel, "%2d", map_tiles_get_zoom(map_handle));
     lv_obj_invalidate(zoomlevel);
 
-    lv_display_t *disp = lv_display_get_default();
     if(lat != 0 && lon != 0) {
         bsp_display_unlock();
         map_display_set_center_from_gps(lat, lon);
         bsp_display_lock(0);
     }
-    bsp_display_unlock();
 }
 
 /**

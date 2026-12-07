@@ -35,17 +35,13 @@ static const char * heading_to_cardinal(int32_t heading)
 
 static void set_heading_value(void * obj, int32_t v)
 {
-    //bsp_display_lock(0);
     LV_UNUSED(obj);
     lv_scale_set_rotation(scale, 270 - v);
     lv_label_set_text_fmt(label, "%d°\n%s", (int)v, heading_to_cardinal(v));
-    //bsp_display_unlock();
 }
 
 void lv_gnss_cockpit_set_current_values(int angle, int speed, int altitude, const char *latitudeDegMinSec, const char *latitudeDeg, const char *longitudeDegMinSec, const char *longitudeDeg, const char *date, const char *time, int nrOfSats)
 {
-    bsp_display_lock(0);
-
     if (speed > 2) {
         lv_scale_set_rotation(scale, 270 - angle);
         lv_obj_invalidate(scale);
@@ -70,13 +66,10 @@ void lv_gnss_cockpit_set_current_values(int angle, int speed, int altitude, cons
     lv_obj_invalidate(uhrzeit);
     lv_label_set_text_fmt(anzahlSatelliten, "Nr of Sats: %d", nrOfSats);
     lv_obj_invalidate(anzahlSatelliten);
-
-    bsp_display_unlock();
 }
 
 static void draw_event_cb(lv_event_t * e)
 {
-    //bsp_display_lock(0);
     lv_draw_task_t * draw_task = lv_event_get_draw_task(e);
     lv_draw_dsc_base_t * base_dsc = (lv_draw_dsc_base_t *)lv_draw_task_get_draw_dsc(draw_task);
     lv_draw_label_dsc_t * label_draw_dsc = lv_draw_task_get_label_dsc(draw_task);
@@ -93,7 +86,6 @@ static void draw_event_cb(lv_event_t * e)
             }
         }
     }
-    //bsp_display_unlock();
 }
 
 void lv_gnss_cockpit_init(lv_obj_t *parent)

@@ -1,5 +1,5 @@
-#ifndef BASIC_MAP_DISPLAY_H
-#define BASIC_MAP_DISPLAY_H
+#ifndef LV_GNSS_MAP_DISPLAY_H
+#define LV_GNSS_MAP_DISPLAY_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,4 +25,4 @@ void map_display_cleanup(void);
 } /*extern "C"*/
 #endif
 
-#endif /*BASIC_MAP_DISPLAY_H*/
+#endif /*LV_GNSS_MAP_DISPLAY_H*/

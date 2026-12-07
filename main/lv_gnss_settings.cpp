@@ -1,7 +1,8 @@
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
 
-#include "lv_gnss_settings.h"
+#include "lv_gnss_settings.hpp"
+#include "generic_nvsflash.hpp"
 
 // all objects in settings
 static lv_obj_t * btn;
@@ -11,8 +12,9 @@ static lv_obj_t * label_1;
 
 static lv_subject_t * brightness_subject_value;
 
-void lv_gnss_settings_init(lv_obj_t *parent, lv_event_cb_t powerOffCb, lv_event_cb_t brightnessSliderCb, uint32_t brightness_value)
-{
+void lv_gnss_settings_init(lv_obj_t *parent,
+                           lv_event_cb_t powerOffCb,
+                           uint32_t brightness_value) {
     bsp_display_lock(0);
 
     // "Off" button
@@ -34,13 +36,12 @@ void lv_gnss_settings_init(lv_obj_t *parent, lv_event_cb_t powerOffCb, lv_event_
     create_battery_indicator(parent);
 
     // display brightness
-    create_brightness_slider(parent, brightnessSliderCb, brightness_value);
+    create_brightness_slider(parent, brightness_value);
 }
 
-void set_battery_indicator(battery_indicator_t * battery, int32_t percentage, bool is_charging)
-{
-    bsp_display_lock(0);
-
+void set_battery_indicator(battery_indicator_t * battery,
+                           int32_t percentage,
+                           bool is_charging) {
     // 1. Update the bar fill level smoothly
     lv_bar_set_value(battery->bar, percentage, LV_ANIM_ON);
 
@@ -63,12 +64,9 @@ void set_battery_indicator(battery_indicator_t * battery, int32_t percentage, bo
         snprintf(buf, sizeof(buf), "%ld%%", percentage);
     }
     lv_label_set_text(battery->label, buf);
-
-    bsp_display_unlock();
 }
 
-void create_battery_indicator(lv_obj_t * parent)
-{
+void create_battery_indicator(lv_obj_t * parent) {
     bsp_display_lock(0);
     /* 1. Create a container for the battery layout */
     lv_obj_t * battery_cont = lv_obj_create(parent);
@@ -119,15 +117,27 @@ void lv_gnss_settings_set_battery_values(int32_t percentage, bool is_charging) {
     set_battery_indicator(&battery_ui, percentage, is_charging);
 }
 
-void set_brightness(int32_t brightness_value)
-{
+void set_brightness(int32_t brightness_value) {
     bsp_display_lock(0);
     lv_slider_set_value(brightness, brightness_value, LV_ANIM_OFF);
     bsp_display_unlock();
 }
 
-void create_brightness_slider(lv_obj_t * parent, lv_event_cb_t brightnessSliderCb, uint32_t brightness_value)
-{
+// Callback function for Brightness slider release
+void brightnessSliderCb(lv_event_t * e) {
+    lv_event_code_t code = lv_event_get_code(e);
+    if(code == LV_EVENT_RELEASED) {
+        lv_obj_t * slider = lv_event_get_target_obj(e);
+        uint32_t brightness_value = lv_slider_get_value(slider);
+
+        bsp_display_brightness_set(brightness_value);
+
+        GenericNvsFlash nvsGnss(std::string("nvsGnss"), std::string("gnss"), NVS_READWRITE);
+        nvsGnss.SetU32("brightness", brightness_value);
+    }
+}
+
+void create_brightness_slider(lv_obj_t * parent, uint32_t brightness_value) {
     static bool inited = false;
     if(!inited) {
         brightness_subject_value = lv_subject_create(LV_SUBJECT_TYPE_INT);
