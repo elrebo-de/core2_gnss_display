@@ -6,7 +6,9 @@ dependencies:
     version: '>=5.5.0'
   espressif/m5stack_core_2: ^3.0.1
   elrebo-de/generic_uart: ^1.3.0
-  elrebo-de/i2c_master: ^1.1.4
+  elrebo-de/i2c_master: ^1.1.6
   elrebo-de/generic_nvsflash: ^1.0.23
   elrebo-de/esp_time_adjust: ^1.0.4
   0015/map_tiles: ^2.0.0
+  elrebo-de/axp2101_pmu: ~1.0.0
+  lvgl/lvgl: ^9.6.0

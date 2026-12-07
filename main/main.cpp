@@ -18,6 +18,7 @@
 #include "lv_gnss_settings.hpp" // settings components
 #include "lv_gnss_map_display.hpp" // map components
 
+#include "axp2101_pmu.hpp"
 #include "generic_uart.hpp"
 GenericUart *gnssUart; // pointer to GenericUart class
 
@@ -37,19 +38,6 @@ struct GnssData {
 GnssData gnssData;
 
 #include "i2c_master.hpp"
-
-struct PmuData {
-    I2cMaster *i2c;
-    std::string i2cDeviceName;
-    TaskHandle_t pmuDataTaskHandle;
-
-    uint16_t battery_voltage_mv;
-    uint8_t battery_percentage;
-    uint8_t charge_status;
-    bool is_charging;
-};
-
-PmuData pmuData;
 
 #include "i2c_master.hpp"
 I2cMaster* i2c = NULL;
@@ -349,10 +337,10 @@ extern "C" void powerOffCb(lv_event_t * e) {
         vTaskDelay(500 / portTICK_PERIOD_MS); // delay 0.5 seconds
 
         // AXP2101: disconnect VBUS and power off
-        I2cDevice *device = i2c->GetDevice("AXP2101");
-        ESP_ERROR_CHECK(device->WriteRegister(0x18, 0x0f)); // disconnect Vbus
+        Axp2101Pmu *pmu = &Axp2101Pmu::getInstance();
+        pmu->disconnectVbus();
         vTaskDelay(100 / portTICK_PERIOD_MS); // delay 0.1 seconds
-        ESP_ERROR_CHECK(device->WriteRegister(0x10, 0x31)); // power off
+        pmu->powerOff();
     }
 }
 
@@ -386,43 +374,24 @@ extern "C" void tabview_event_cb(lv_event_t * e) {
     }
 }
 
-extern "C" void pmuDataTask(void * arg) {
-    while(1) {
-        /* Use the user_data */
-        PmuData *pmuData = (PmuData *) arg;
-        I2cMaster *i2c = pmuData->i2c;
-
-        I2cDevice *device = i2c->GetDevice(pmuData->i2cDeviceName);
-
-        uint8_t msb = device->ReadRegister(0x34);
-        uint8_t lsb = device->ReadRegister(0x35);
-
-        pmuData->battery_voltage_mv = (msb << 8) | (lsb);
-
-        pmuData->battery_percentage = device->ReadRegister(0xA4); // Value directly represents %
-
-        uint8_t status_reg = device->ReadRegister(0x01);
-        pmuData->charge_status = status_reg & 0x07;
-
-        // It is actively charging if the charge_status is between 0 and 3
-        pmuData->is_charging = (pmuData->charge_status <= 3);
-
-        vTaskDelay(30000 / portTICK_PERIOD_MS); // delay 30 seconds
-    }
-}
-
 extern "C" void my_pmu_lvgl_updater(lv_timer_t * timer) {
-    /* Use the user_data */
-    PmuData *pmuData = (PmuData *)lv_timer_get_user_data(timer);
+    /* no user_data */
+    Axp2101Pmu *pmu = &Axp2101Pmu::getInstance();
 
-    ESP_LOGI(tag.c_str(), "%s %s Battery Voltage: %d mV, Charge State: %s(%d) (%d %%)", xdate_tz.c_str(), xtime_tz.c_str(),
-    pmuData->battery_voltage_mv, pmuData->is_charging ? "Charging" : "Discharging", pmuData->charge_status, pmuData->battery_percentage);
+    ESP_LOGI(tag.c_str(),
+             "%s %s Battery Voltage: %d mV, Charge State: %s(%d) (%d %%)",
+             xdate_tz.c_str(),
+             xtime_tz.c_str(),
+             pmu->getBatteryVoltageMv(),
+             pmu->isCharging() ? "Charging" : "Discharging",
+             pmu->getChargeStatus(),
+             pmu->getBatteryPercentage());
 
     ESP_LOGI(tag.c_str(), "heap %u KB internal / %u KB PSRAM",
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
-    lv_gnss_settings_set_battery_values(pmuData->battery_percentage, pmuData->is_charging);
+    lv_gnss_settings_set_battery_values(pmu->getBatteryPercentage(), pmu->isCharging());
 }
 
 extern "C" void app_main(void) {
@@ -510,24 +479,10 @@ extern "C" void app_main(void) {
     i2c = new I2cMaster(std::string("I2C Master Bus"), bsp_i2c_get_handle());
 
     #if CONFIG_BSP_PMU_AXP2101
-    // initialize pmuData structure
-    pmuData.i2c = i2c;
-    pmuData.i2cDeviceName = "AXP2101";
-
-    // Add the AXP2101 PMU device
-    ESP_LOGI(tag.c_str(), "I2cDevice AXP2101 PMU");
-    i2c->AddDevice(new I2cDevice(
-        std::string("AXP2101 PMU"), // tag
-        std::string(pmuData.i2cDeviceName), // deviceName
-        (i2c_addr_bit_len_t) I2C_ADDR_BIT_LEN_7, // devAddrLength
-        (uint16_t) 0x34, // deviceAddress of AXP2101 PMU
-        (uint32_t) 400000 // sclSpeedHz
-        )
-    );
+    Axp2101Pmu *pmu = &Axp2101Pmu::getInstance();
+    pmu->setI2cMaster(i2c);
+    pmu->initialize();
     ESP_LOGI(tag.c_str(), "AXP2101 I2C interface successfully established via esp_bsp!");
-
-    ESP_LOGI(tag.c_str(), "Starting pmuDataTask to sample battery and charging status from AXP2101 PMU");
-    xTaskCreate(pmuDataTask, "pmuDataTask", 4096, (void *) &pmuData, 10, &pmuData.pmuDataTaskHandle);
     #endif
 
     ESP_LOGI(tag.c_str(), "Configure Display");
@@ -596,19 +551,8 @@ extern "C" void app_main(void) {
 
     bsp_display_start_with_config(&cfg);
 
-    // Disable Speaker amplifier in PMU (to stop noise from speaker)
-    {
-        I2cDevice * pmu = i2c->GetDevice("AXP2101");
-        ESP_LOGI(tag.c_str(), "I2cDevice AXP2101: Disable Speaker amplifier (ALDO3)");
-        // ** Disable speaker amplifier **
-        // Read current LDO enable register (0x90) so LCD/Touch rails stay untouched
-        uint8_t reg_val = pmu->ReadRegister(0x90);
-        ESP_LOGI(tag.c_str(), "%x", reg_val);
-        // Clear bit 2 to turn off ALDO3 (speaker amplifier enable)
-        reg_val &= ~(1 << 2);
-        ESP_LOGI(tag.c_str(), "%x", reg_val);
-        ESP_ERROR_CHECK(pmu->WriteRegister(0x90, reg_val));
-    }
+    ESP_LOGI(tag.c_str(), "Axp2101Pmu: Disable Speaker amplifier (ALDO3)");
+    pmu->disableSpeakerAmplifier();
 
     bsp_display_brightness_set(brightness_value);
 
@@ -675,8 +619,7 @@ extern "C" void app_main(void) {
     lv_timer_create(my_gnss_lvgl_updater, 200, (void *)&gnssData);
 
     // lv_timer to update battery values from PMU in lvgl every 30 s
-    // user data is a pointer to the pmuData
-    lv_timer_create(my_pmu_lvgl_updater, 30000, (void *)&pmuData);
+    lv_timer_create(my_pmu_lvgl_updater, 30000, NULL);
 
     // 1. send PAIR command cold start (using all available data)
     //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR006*3C\r\n"));
