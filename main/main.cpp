@@ -18,24 +18,10 @@
 #include "lv_gnss_settings.hpp" // settings components
 #include "lv_gnss_map_display.hpp" // map components
 
+#include "lc76g_receiver.hpp"
 #include "axp2101_pmu.hpp"
 #include "generic_uart.hpp"
 GenericUart *gnssUart; // pointer to GenericUart class
-
-struct GnssData {
-    int angle = 0;
-    int speed = 0;
-    int altitude = 0;
-    std::string latitudeDeg;
-    std::string longitudeDeg;
-    std::string latitudeDegMin;
-    std::string longitudeDegMin;
-    std::string latitudeDegMinSec;
-    std::string longitudeDegMinSec;
-    int nrOfSats = 0;
-};
-
-GnssData gnssData;
 
 #include "i2c_master.hpp"
 
@@ -77,253 +63,79 @@ bool sd_card = false; // flag to indicate a mounted SD card
 extern "C" void my_gnss_lvgl_updater(lv_timer_t * timer) {
     ESP_LOGD(tag.c_str(), "Callback for reading data from LC76G GNSS receiver called!");
 
-    /* Use the user_data */
-    GnssData *gnssData = (GnssData *)lv_timer_get_user_data(timer);
+    Lc76gReceiver * lc76gReceiver = &Lc76gReceiver::getInstance();
 
-    if (gnssData != NULL) {
-        // increment gnssTimeCounter
-        gnssTimeCounter++;
-        ESP_LOGD(tag.c_str(), "gnssTimeCounter = %lu", gnssTimeCounter);
+    // increment gnssTimeCounter
+    gnssTimeCounter++;
+    ESP_LOGD(tag.c_str(), "gnssTimeCounter = %lu", gnssTimeCounter);
 
-        // set current timestamp
-        TimeAdjust* timeAdjust = &TimeAdjust::getInstance();
-        bool isSynchronized = timeAdjust->isSynchronized();
-        ESP_LOGD(tag.c_str(), "xdate.length() = %d", xdate.length());
-        ESP_LOGD(tag.c_str(), "xtime.length() = %d", xtime.length());
-        ESP_LOGD(tag.c_str(), "isSynchronized = %s", isSynchronized ? "true" : "false");
-        ESP_LOGD(tag.c_str(), "xtime_tz.length() = %d", xtime_tz.length());
+    // set current timestamp
+    TimeAdjust* timeAdjust = &TimeAdjust::getInstance();
+    bool isSynchronized = timeAdjust->isSynchronized();
+    xdate = lc76gReceiver->getDate();
+    xtime = lc76gReceiver->getTime();
 
-        if( ( !isSynchronized && xdate.length() == 8 && xtime.length() == 8 ) ||
-            ( isSynchronized && ( (xtime_tz.length() == 0) || (gnssTimeCounter > 5 * 60 * 5) ) ) ) {
-            // reset counter
-            gnssTimeCounter = 0;
+    ESP_LOGD(tag.c_str(), "xdate.length() = %d", xdate.length());
+    ESP_LOGD(tag.c_str(), "xtime.length() = %d", xtime.length());
+    ESP_LOGD(tag.c_str(), "isSynchronized = %s", isSynchronized ? "true" : "false");
+    ESP_LOGD(tag.c_str(), "xtime_tz.length() = %d", xtime_tz.length());
 
-            if(xdate.length() == 8 && xtime.length() == 8) {
-                bsp_display_lock(0);
-                std::string localTimestamp = timeAdjust->adjustTime(xdate, xtime);
-                bsp_display_unlock();
+    if( ( !isSynchronized && xdate.length() == 8 && xtime.length() == 8 ) ||
+        ( isSynchronized && ( (xtime_tz.length() == 0) || (gnssTimeCounter > 5 * 60 * 5) ) ) ) {
+        // reset counter
+        gnssTimeCounter = 0;
 
-                ESP_LOGD(tag.c_str(), "Local time: %s", localTimestamp.c_str());
+        if(xdate.length() == 8 && xtime.length() == 8) {
+            bsp_display_lock(0);
+            std::string localTimestamp = timeAdjust->adjustTime(xdate, xtime);
+            bsp_display_unlock();
 
-                if(localTimestamp.length() >= 19) {
-                    xdate_tz = localTimestamp.substr(0,6).append(localTimestamp.substr(8,2));
-                    xtime_tz = localTimestamp.substr(11);
-                }
-                else {
-                    xdate_tz = "";
-                    xtime_tz = "";
-                }
+            ESP_LOGD(tag.c_str(), "Local time: %s", localTimestamp.c_str());
+
+            if(localTimestamp.length() >= 19) {
+                xdate_tz = localTimestamp.substr(0,6).append(localTimestamp.substr(8,2));
+                xtime_tz = localTimestamp.substr(11);
             }
-        }
-        else {
-            time_t now;
-            struct tm tm;
-            char buf[64];
-
-            time(&now);
-            localtime_r(&now, &tm);
-
-            snprintf(buf, 64, "%02d.%02d.%02d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year - 100);
-            xdate_tz = std::string(buf);
-
-            snprintf(buf, 64, "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
-            xtime_tz = std::string(buf);
-        }
-
-        // set current cockpit values
-        lv_gnss_cockpit_set_current_values(gnssData->angle, gnssData->speed, gnssData->altitude, gnssData->latitudeDegMinSec.c_str(), gnssData->latitudeDeg.c_str(), gnssData->longitudeDegMinSec.c_str(), gnssData->longitudeDeg.c_str(), xdate_tz.c_str(), xtime_tz.c_str(), gnssData->nrOfSats);
-
-        // set marker position, angle and speed and altitude in map
-        if(sd_card) {
-            double lat = 0.0;
-            double lon = 0.0;
-            if(gnssData->latitudeDeg.length() > 7 && gnssData->longitudeDeg.length() > 7) {
-                {
-                    // set current values of lat, lon in nvsFlash
-                    GenericNvsFlash nvsGnss(std::string("nvsGnss"), std::string("gnss"), NVS_READWRITE);
-                    nvsGnss.SetStr("latitude", gnssData->latitudeDeg);
-                    nvsGnss.SetStr("longitude", gnssData->longitudeDeg);
-                }
-                lat = std::stof(gnssData->latitudeDeg);
-                lon = std::stof(gnssData->longitudeDeg);
+            else {
+                xdate_tz = "";
+                xtime_tz = "";
             }
-            map_display_set_current_values(gnssData->angle, gnssData->speed, gnssData->altitude, lat, lon, xtime_tz.substr(0,5).c_str());
         }
     }
-}
+    else {
+        time_t now;
+        struct tm tm;
+        char buf[64];
 
-extern "C" void gnssDataCb(std::string data) {
-    int i;
+        time(&now);
+        localtime_r(&now, &tm);
 
-    if(data.substr(0, 6) == "$GNGGA") {
-        //allMessages.gngga = data;
-        std::stringstream gngga(data);
+        snprintf(buf, 64, "%02d.%02d.%02d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year - 100);
+        xdate_tz = std::string(buf);
 
-        std::string segment;
-        std::vector<std::string> seglist;
-
-        i = 0;
-        while(std::getline(gngga, segment, ','))
-        {
-           i++;
-           seglist.push_back(segment);
-
-           if(i>11) break;
-        }
-
-        std::string time(seglist[1]);
-        std::string latitude(seglist[2].append(",").append(seglist[3]));
-        std::string longitude(seglist[4].append(",").append(seglist[5]));
-        std::string quality(seglist[6]);
-        std::string numberOfSatellites(seglist[7]);
-        std::string hdop(seglist[8]);
-        std::string orthometricHeight(seglist[9]);
-        std::string geoidSeparation(seglist[11]);
-
-        // print data
-        ESP_LOGD(tag.c_str(),
-                 "$GNGGA\n Time: %s,\n Latitude: %s,\n Longitude: %s,\n Quality: %s,\n NrOfSatellites: %s,\n HDOP: %s,\n OrthometricHeight: %s,\n GeoidSeparation: %s",
-                 time.c_str(),
-                 latitude.c_str(),
-                 longitude.c_str(),
-                 quality.c_str(),
-                 numberOfSatellites.c_str(),
-                 hdop.c_str(),
-                 orthometricHeight.c_str(),
-                 geoidSeparation.c_str());
-
-        // verwende orthometricHeight im label widget hoehe (altitude)
-        if(orthometricHeight.length() > 0) {
-            gnssData.altitude = std::stoi(orthometricHeight);
-        }
-        // verwende nrOfSatellites im label widget anzSat (nrOfSats)
-        if(numberOfSatellites.length() > 0) {
-            gnssData.nrOfSats = std::stoi(numberOfSatellites);
-        }
-        ESP_LOGD(tag.c_str(), "GNGGA: alt: %d, nrOfSats: %d", gnssData.altitude, gnssData.nrOfSats);
+        snprintf(buf, 64, "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
+        xtime_tz = std::string(buf);
     }
-    else if(data.substr(0, 6) == "$GNRMC") {
-        //allMessages.gnrmc = data;
-        std::stringstream gnrmc(data);
 
-        std::string segment;
-        std::vector<std::string> seglist;
+    // set current cockpit values
+    lv_gnss_cockpit_set_current_values(lc76gReceiver->getAngle(), lc76gReceiver->getSpeed(), lc76gReceiver->getAltitude(), lc76gReceiver->getLatitudeDegMinSec().c_str(), lc76gReceiver->getLatitudeDeg().c_str(), lc76gReceiver->getLongitudeDegMinSec().c_str(), lc76gReceiver->getLongitudeDeg().c_str(), xdate_tz.c_str(), xtime_tz.c_str(), lc76gReceiver->getNrOfSats());
 
-        i = 0;
-        while(std::getline(gnrmc, segment, ','))
-        {
-            i++;
-            seglist.push_back(segment);
-
-            if(i>11) break;
+    // set marker position, angle and speed and altitude in map
+    if(sd_card) {
+        double lat = 0.0;
+        double lon = 0.0;
+        if(lc76gReceiver->getLatitudeDeg().length() > 7 && lc76gReceiver->getLongitudeDeg().length() > 7) {
+            {
+                // set current values of lat, lon in nvsFlash
+                GenericNvsFlash nvsGnss(std::string("nvsGnss"), std::string("gnss"), NVS_READWRITE);
+                nvsGnss.SetStr("latitude", lc76gReceiver->getLatitudeDeg());
+                nvsGnss.SetStr("longitude", lc76gReceiver->getLongitudeDeg());
+            }
+            lat = std::stof(lc76gReceiver->getLatitudeDeg());
+            lon = std::stof(lc76gReceiver->getLongitudeDeg());
         }
-
-        std::string time(seglist[1]);
-        std::string validity(seglist[2]);
-        std::string latitude(seglist[3].append(",").append(seglist[4]));
-        std::string longitude(seglist[5].append(",").append(seglist[6]));
-        std::string speedOverGroundKnots(seglist[7]);
-        std::string trueTrackAngle(seglist[8]);
-        std::string date(seglist[9]);
-        std::string variation(seglist[10].append(",").append(seglist[11]));
-
-        if(validity == std::string("A")) {
-            // print data
-            ESP_LOGD(tag.c_str(),
-                     "$GNRMC\n Time: %s,\n Validity: %s,\n Latitude: %s,\n Longitude: %s,\n SpeedOverGround(Knots): %s,\n TrueTrackAngle: %s,\n Date: %s,\n Variation: %s",
-                     time.c_str(),
-                     validity.c_str(),
-                     latitude.c_str(),
-                     longitude.c_str(),
-                     speedOverGroundKnots.c_str(),
-                     trueTrackAngle.c_str(),
-                     date.c_str(),
-                     variation.c_str());
-            // verwende latitude im label widget breite (latitude)
-            // format is: ddmm.ffffff,{N|S}
-            if(latitude.length() >= 13) {
-                gnssData.latitudeDegMin = latitude.substr(0,2).append("°").append(latitude.substr(2,9)).append("'").append(latitude.substr(12,1));
-                float floatDeg = std::stof(latitude.substr(0,2)) + std::stof(latitude.substr(2,9)) / 60;
-                char deg[20];
-                sprintf(deg, "%011.8f", floatDeg);
-                if(0 == latitude.substr(12,1).compare("S")) strcpy(deg, std::string("-").append(deg).c_str());
-                gnssData.latitudeDeg = std::string(deg);
-                float sec = std::stof(latitude.substr(4,7)) * 60;
-                char degMinSec[20];
-                sprintf(degMinSec, "%s°%s'%7.4f\"%s", latitude.substr(0,2).c_str(), latitude.substr(2,2).c_str(), sec, latitude.substr(12,1).c_str());
-                gnssData.latitudeDegMinSec = std::string(degMinSec);
-                ESP_LOGD(tag.c_str(), "Deg: %s, Min: %s, Sec: %7.4f, LatitudeDegMinSec: %s, LatitudeDegMin: %s, LatitudeDeg: %s", latitude.substr(0,2).c_str(), latitude.substr(2,2).c_str(), sec, gnssData.latitudeDegMinSec.c_str(), gnssData.latitudeDegMin.c_str(), gnssData.latitudeDeg.c_str());
-            }
-            // verwende longitude im label widget laenge (longitude)
-            // format is: dddmm.ffffff,{W|E}
-            if(longitude.length() >= 14) {
-                gnssData.longitudeDegMin = longitude.substr(0,3).append("°").append(longitude.substr(3,9)).append("'").append(longitude.substr(13,1));
-                float floatDeg = std::stof(longitude.substr(0,3)) + std::stof(longitude.substr(3,9)) / 60;
-                char deg[20];
-                sprintf(deg, "%012.8f", floatDeg);
-                if(0 == longitude.substr(13,1).compare("W")) strcpy(deg, std::string("-").append(deg).c_str());
-                gnssData.longitudeDeg = std::string(deg);
-                float sec = std::stof(longitude.substr(5,7)) * 60;
-                char degMinSec[20];
-                sprintf(degMinSec,"%s°%s'%7.4f\"%s", longitude.substr(0,3).c_str(), longitude.substr(3,2).c_str(), sec, longitude.substr(13,1).c_str());
-                gnssData.longitudeDegMinSec = std::string(degMinSec);
-                ESP_LOGD(tag.c_str(), "Deg: %s, Min: %s, Sec: %7.4f, LongitudeDegMinSec: %s, LongitudeDegMin: %s, LongitudeDeg: %s", longitude.substr(0,3).c_str(), longitude.substr(3,2).c_str(), sec, gnssData.longitudeDegMinSec.c_str(), gnssData.longitudeDegMin.c_str(), gnssData.longitudeDeg.c_str());
-            }
-            // verwende time im label widget uhrzeit (time)
-            if(time.length() >= 6) {
-                xtime = time.substr(0,2).append(":").append(time.substr(2,2)).append(":").append(time.substr(4,2));
-            }
-            // verwende date im label widget datum (date)
-            if(date.length() >= 6) {
-                xdate = date.substr(0,2).append(".").append(date.substr(2,2)).append(".").append(date.substr(4,2));
-            }
-            ESP_LOGD(tag.c_str(), "GNRMC: latDegMinSec: %s, latDeg: %s, lonDegMinSec: %s, lonDeg: %s, date: %s, time: %s", gnssData.latitudeDegMinSec.c_str(), gnssData.latitudeDeg.c_str(), gnssData.longitudeDegMinSec.c_str(), gnssData.longitudeDeg.c_str(), xdate.c_str(), xtime.c_str());
-        }
-        else {
-            ESP_LOGD(tag.c_str(),"$GNRMC not valid!");
-        }
+        map_display_set_current_values(lc76gReceiver->getAngle(), lc76gReceiver->getSpeed(), lc76gReceiver->getAltitude(), lat, lon, xtime_tz.substr(0,5).c_str());
     }
-    else if(data.substr(0, 6) == "$GNVTG") {
-        //allMessages.gnvtg = data;
-        std::stringstream gnvtg(data);
-
-        std::string segment;
-        std::vector<std::string> seglist;
-
-        i = 0;
-        while(std::getline(gnvtg, segment, ','))
-        {
-           i++;
-           seglist.push_back(segment);
-
-           if(i>7) break;
-        }
-
-        std::string trueTrackAngle(seglist[1]);
-        std::string magneticTrackAngle(seglist[3]);
-        std::string speedOverGroundKnots(seglist[5]);
-        std::string speedOverGroundKilometers(seglist[7]);
-
-        // print data
-        ESP_LOGD(tag.c_str(),
-                 "$GNVTG\n TrueTrackAngle: %s,\n MagneticTrackAngle: %s,\n SpeedOverGround(Knots): %s,\n SpeedOverGround(km/h): %s",
-                 trueTrackAngle.c_str(),
-                 magneticTrackAngle.c_str(),
-                 speedOverGroundKnots.c_str(),
-                 speedOverGroundKilometers.c_str());
-
-        // verwende trueTrackAngle im scale widget (Compass)
-        if(trueTrackAngle.length() > 0) {
-            gnssData.angle = std::stoi(trueTrackAngle);
-
-        }
-        // verwende speedOverGroundKilometers im label widget (tacho)
-        if(speedOverGroundKilometers.length() > 0) {
-            gnssData.speed = std::stoi(speedOverGroundKilometers);
-        }
-        ESP_LOGD(tag.c_str(), "GNVTG: speed: %d, angle: %d", gnssData.speed, gnssData.angle);
-    }
-    else ESP_LOGD(tag.c_str(), "gnssDataCb: unhandled NMEA sentence: %s", data.substr(0, data.find_first_of("\r\n")).c_str());
 }
 
 // Callback function for Power Off Button click
@@ -467,18 +279,14 @@ extern "C" void app_main(void) {
 
     ESP_LOGI(tag.c_str(), "Configure AXP2101 PMU");
 
-    // 1. Initialize the PMU hardware configuration
-    // This auto-configures the AXP2101 ADC for battery current and voltage monitoring
-    #if CONFIG_BSP_PMU_AXP2101
-    ESP_LOGI(tag.c_str(), "AXP2101 PMU Detected (M5Stack Core2 v1.1)");
-    #endif
-
     /* Configure the I2C Master Bus */
     ESP_LOGI(tag.c_str(), "I2cMaster");
     // set i2c_master_bus_handle from already initialized i2c_master_bus
     i2c = new I2cMaster(std::string("I2C Master Bus"), bsp_i2c_get_handle());
 
+    // Initialize the PMU hardware configuration
     #if CONFIG_BSP_PMU_AXP2101
+    ESP_LOGI(tag.c_str(), "AXP2101 PMU Detected (M5Stack Core2 v1.1)");
     Axp2101Pmu *pmu = &Axp2101Pmu::getInstance();
     pmu->setI2cMaster(i2c);
     pmu->initialize();
@@ -496,43 +304,15 @@ extern "C" void app_main(void) {
         printf("Error: PSRAM could not be initialised.\n");
     }
 
-    ESP_LOGI(tag.c_str(), "Configure GenericUart gnssUart");
+    ESP_LOGI(tag.c_str(), "Configure Lc76gReceiver");
+    Lc76gReceiver *lc76gReceiver = &Lc76gReceiver::getInstance();
 
-    // set UART configuration
-    const uart_port_t uart_num = UART_NUM_2;
-    uint32_t uart_buffer_size = 2048;
-
-    uart_config_t uart_config = {
-        .baud_rate = 115200,
-        .data_bits = UART_DATA_8_BITS,
-        .parity = UART_PARITY_DISABLE,
-        .stop_bits = UART_STOP_BITS_1,
-        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-        .rx_flow_ctrl_thresh = 0,
-#if ESP_IDF_VERSION_MAJOR == 6
-        .rx_glitch_filt_thresh = 0,
-#endif
-        .source_clk = UART_SCLK_DEFAULT,
-        .flags = {
-           .allow_pd = 0,
-           .backup_before_sleep = 0,
-        },
-    };
-    // we use the TX pin to set the data frequency to 5 Hz
-
-    // M5STACK CORE2 V1.1
-    const int uart_tx_pin = 32;
-    const int uart_rx_pin = 33;
-
-    gnssUart = new GenericUart(
-                 "gnssUart",
-                 uart_num,
-                 &uart_config,
-                 uart_tx_pin,
-                 uart_rx_pin,
-                 uart_buffer_size,
-                 gnssDataCb,
-                 "\n");
+    lc76gReceiver->setUartNum(UART_NUM_2);
+    lc76gReceiver->setUartBufferSize(2048);
+    lc76gReceiver->setUartTxPin(32);
+    lc76gReceiver->setUartRxPin(33);
+    lc76gReceiver->setGnssDataRefreshRate(200);
+    lc76gReceiver->initialize();
 
     //bsp_display_start(); // Initialize display and LVGL
     bsp_display_cfg_t cfg = {
@@ -616,48 +396,8 @@ extern "C" void app_main(void) {
     set_brightness(brightness_value);
 
     // lv_timer to update current values from LC76G in lvgl every 200 ms
-    lv_timer_create(my_gnss_lvgl_updater, 200, (void *)&gnssData);
+    lv_timer_create(my_gnss_lvgl_updater, 200, NULL);
 
     // lv_timer to update battery values from PMU in lvgl every 30 s
     lv_timer_create(my_pmu_lvgl_updater, 30000, NULL);
-
-    // 1. send PAIR command cold start (using all available data)
-    //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR006*3C\r\n"));
-    //vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
-
-    // 1. alternative: send PAIR command hot start (using all available data)
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR004*3E\r\n"));
-    vTaskDelay(250 / portTICK_PERIOD_MS); // delay 250 ms
-
-    // 2.a. send PAIR command to enable GAA records
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,0,1*3F\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 2.b. send PAIR command to enable RMC records
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,4,1*3B\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 2.c. send PAIR command to enable VTG records
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,5,1*3A\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 3.a send PAIR command to disable GLL records
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,1,0*3F\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 3.b. send PAIR command to disable GSA records
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,2,0*3C\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 3.c. send PAIR command to disable GSV records
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR062,3,0*3D\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 4. send PAIR command to set 5Hz update rate
-    ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,200*21\r\n"));
-    vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
-
-    // 4. alternative: send PAIR command to set 1Hz update rate
-    //ESP_ERROR_CHECK(gnssUart->writeString("$PAIR050,1000*12\r\n"));
-    //vTaskDelay(100 / portTICK_PERIOD_MS); // delay 10 ms
 }

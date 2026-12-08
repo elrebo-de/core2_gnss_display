@@ -1,5 +1,5 @@
 ## IDF Component Manager Manifest File
-version: 1.1.19
+version: 1.1.27
 dependencies:
   ## Required IDF version
   idf:
@@ -11,4 +11,5 @@ dependencies:
   elrebo-de/esp_time_adjust: ^1.0.4
   0015/map_tiles: ^2.0.0
   elrebo-de/axp2101_pmu: ~1.0.0
+  elrebo-de/lc76g_receiver: ~1.0.0
   lvgl/lvgl: ^9.6.0
