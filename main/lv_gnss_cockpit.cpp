@@ -1,6 +1,6 @@
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
-#if LV_USE_SCALE && LV_BUILD_EXAMPLES
+//#if LV_USE_SCALE && LV_BUILD_EXAMPLES
 
 // all objects in cockpit
 static lv_obj_t * scale;
@@ -40,7 +40,7 @@ static void set_heading_value(void * obj, int32_t v)
     lv_label_set_text_fmt(label, "%d°\n%s", (int)v, heading_to_cardinal(v));
 }
 
-void lv_gnss_cockpit_set_current_values(int angle, int speed, int altitude, const char *latitudeDegMinSec, const char *latitudeDeg, const char *longitudeDegMinSec, const char *longitudeDeg, const char *date, const char *time, int nrOfSats)
+extern "C" void lv_gnss_cockpit_set_current_values(int angle, int speed, int altitude, const char *latitudeDegMinSec, const char *latitudeDeg, const char *longitudeDegMinSec, const char *longitudeDeg, const char *date, const char *time, int nrOfSats)
 {
     if (speed > 2) {
         lv_scale_set_rotation(scale, 270 - angle);
@@ -88,7 +88,7 @@ static void draw_event_cb(lv_event_t * e)
     }
 }
 
-void lv_gnss_cockpit_init(lv_obj_t *parent)
+extern "C" void lv_gnss_cockpit_init(lv_obj_t *parent)
 {
     bsp_display_lock(0);
 
@@ -257,4 +257,4 @@ void lv_gnss_cockpit_init(lv_obj_t *parent)
     bsp_display_unlock();
 }
 
-#endif
+//#endif

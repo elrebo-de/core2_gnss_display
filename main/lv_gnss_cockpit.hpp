@@ -1,5 +1,5 @@
-#ifndef LV_COMPONENTS_H
-#define LV_COMPONENTS_H
+#ifndef LV_GNSS_COCKPIT_HPP
+#define LV_GNSS_COCKPIT_HPP
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,4 +14,4 @@ void lv_gnss_cockpit_init(lv_obj_t *parent);
 } /*extern "C"*/
 #endif
 
-#endif /*LV_COMPONENTS_H*/
+#endif /*LV_GNSS_COCKPIT_HPP*/

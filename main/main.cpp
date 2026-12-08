@@ -14,7 +14,7 @@
 #include "esp_log.h"
 #include "bsp/esp-bsp.h"
 
-#include "lv_gnss_cockpit.h" // cockpit components
+#include "lv_gnss_cockpit.hpp" // cockpit components
 #include "lv_gnss_settings.hpp" // settings components
 #include "lv_gnss_map_display.hpp" // map components
 
@@ -22,8 +22,6 @@
 #include "axp2101_pmu.hpp"
 #include "generic_uart.hpp"
 GenericUart *gnssUart; // pointer to GenericUart class
-
-#include "i2c_master.hpp"
 
 #include "i2c_master.hpp"
 I2cMaster* i2c = NULL;
@@ -61,7 +59,7 @@ static std::string tag("CORE2 GNSS Display");
 bool sd_card = false; // flag to indicate a mounted SD card
 
 extern "C" void my_gnss_lvgl_updater(lv_timer_t * timer) {
-    ESP_LOGD(tag.c_str(), "Callback for reading data from LC76G GNSS receiver called!");
+    ESP_LOGD(tag.c_str(), "my_gnss_lvgl_updater called!");
 
     Lc76gReceiver * lc76gReceiver = &Lc76gReceiver::getInstance();
 
@@ -118,7 +116,18 @@ extern "C" void my_gnss_lvgl_updater(lv_timer_t * timer) {
     }
 
     // set current cockpit values
-    lv_gnss_cockpit_set_current_values(lc76gReceiver->getAngle(), lc76gReceiver->getSpeed(), lc76gReceiver->getAltitude(), lc76gReceiver->getLatitudeDegMinSec().c_str(), lc76gReceiver->getLatitudeDeg().c_str(), lc76gReceiver->getLongitudeDegMinSec().c_str(), lc76gReceiver->getLongitudeDeg().c_str(), xdate_tz.c_str(), xtime_tz.c_str(), lc76gReceiver->getNrOfSats());
+    lv_gnss_cockpit_set_current_values(
+        lc76gReceiver->getAngle(),
+        lc76gReceiver->getSpeed(),
+        lc76gReceiver->getAltitude(),
+        lc76gReceiver->getLatitudeDegMinSec().c_str(),
+        lc76gReceiver->getLatitudeDeg().c_str(),
+        lc76gReceiver->getLongitudeDegMinSec().c_str(),
+        lc76gReceiver->getLongitudeDeg().c_str(),
+        xdate_tz.c_str(),
+        xtime_tz.c_str(),
+        lc76gReceiver->getNrOfSats()
+    );
 
     // set marker position, angle and speed and altitude in map
     if(sd_card) {
