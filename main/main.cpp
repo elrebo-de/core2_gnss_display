@@ -1,32 +1,26 @@
 #include <string>
-#include <vector>
-#include <sstream>
-
 #include <stdio.h>
 #include <stdlib.h>
-
 #include <time.h>
 #include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/semphr.h"
 #include "esp_log.h"
 #include "bsp/esp-bsp.h"
 
+#include "lv_gnss_tabview.hpp" // tabview components
 #include "lv_gnss_cockpit.hpp" // cockpit components
 #include "lv_gnss_settings.hpp" // settings components
 #include "lv_gnss_map_display.hpp" // map components
 
 #include "lc76g_receiver.hpp"
 #include "axp2101_pmu.hpp"
-#include "generic_uart.hpp"
-GenericUart *gnssUart; // pointer to GenericUart class
-
 #include "i2c_master.hpp"
-I2cMaster* i2c = NULL;
-
 #include "generic_nvsflash.hpp"
+#include "time_adjust.hpp"
+
+
 uint32_t active_tab;
 uint8_t zoomlevel;
 std::string latitude;
@@ -42,15 +36,6 @@ std::string xtime_tz = std::string("");
 
 // counter for GNSS date/time updates
 uint32_t gnssTimeCounter = 0;
-
-#include "time_adjust.hpp"
-
-// all objects in tabview
-static lv_obj_t * tv;
-static lv_obj_t * t1 = NULL;
-static lv_obj_t * t2 = NULL;
-static lv_obj_t * t3 = NULL;
-
 
 #define LOG_MEM_INFO (0)
 
@@ -78,12 +63,16 @@ extern "C" void my_gnss_lvgl_updater(lv_timer_t * timer) {
     ESP_LOGD(tag.c_str(), "isSynchronized = %s", isSynchronized ? "true" : "false");
     ESP_LOGD(tag.c_str(), "xtime_tz.length() = %d", xtime_tz.length());
 
-    if( ( !isSynchronized && xdate.length() == 8 && xtime.length() == 8 ) ||
+    if( // time is not yet synchronized and date/time is available
+        ( !isSynchronized && xdate.length() == 8 && xtime.length() == 8 ) ||
+        // time is already synchronized and (local time is not yet set or last synchronization was more than 5 minutes ago
         ( isSynchronized && ( (xtime_tz.length() == 0) || (gnssTimeCounter > 5 * 60 * 5) ) ) ) {
-        // reset counter
+
+        // set system time and convert to local date and time
         gnssTimeCounter = 0;
 
         if(xdate.length() == 8 && xtime.length() == 8) {
+            // set current time and current local time
             bsp_display_lock(0);
             std::string localTimestamp = timeAdjust->adjustTime(xdate, xtime);
             bsp_display_unlock();
@@ -101,6 +90,7 @@ extern "C" void my_gnss_lvgl_updater(lv_timer_t * timer) {
         }
     }
     else {
+        // convert system time to local date and time
         time_t now;
         struct tm tm;
         char buf[64];
@@ -291,7 +281,7 @@ extern "C" void app_main(void) {
     /* Configure the I2C Master Bus */
     ESP_LOGI(tag.c_str(), "I2cMaster");
     // set i2c_master_bus_handle from already initialized i2c_master_bus
-    i2c = new I2cMaster(std::string("I2C Master Bus"), bsp_i2c_get_handle());
+    I2cMaster* i2c = new I2cMaster(std::string("I2C Master Bus"), bsp_i2c_get_handle());
 
     // Initialize the PMU hardware configuration
     #if CONFIG_BSP_PMU_AXP2101
@@ -345,55 +335,18 @@ extern "C" void app_main(void) {
 
     bsp_display_brightness_set(brightness_value);
 
-    bsp_display_lock(0);
-
-    //********************
-    // display the TabView
-    //********************
-
-    tv = lv_tabview_create(lv_screen_active());
-    lv_tabview_set_tab_bar_position(tv, LV_DIR_BOTTOM);
-    lv_tabview_set_tab_bar_size(tv, 30);
-
-    t1 = lv_tabview_add_tab(tv, "Cockpit");
-    //if (sd_card) {
-    t2 = lv_tabview_add_tab(tv, "Map");
-    //}
-    t3 = lv_tabview_add_tab(tv, "Settings");
-
-    // set padding to 0 in all tabs
-    lv_obj_set_style_pad_top(t1, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(t1, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(t1, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(t1, 0, LV_PART_MAIN);
-
-    //if(sd_card) {
-    lv_obj_set_style_pad_top(t2, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(t2, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(t2, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(t2, 0, LV_PART_MAIN);
-    //}
-
-    lv_obj_set_style_pad_top(t3, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(t3, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(t3, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(t3, 0, LV_PART_MAIN);
-
-    lv_tabview_set_active(tv, active_tab, LV_ANIM_OFF);
-    lv_obj_add_event_cb(tv, tabview_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    bsp_display_unlock();
-
     //***************************
-    // display cockpit and/or map
+    // display tabview with tabs: cockpit and map (only with sd_card) and settings
     //***************************
+
+    lv_gnss_tabview_init(lv_screen_active(), active_tab, tabview_event_cb);
 
     // Initialize cockpit display
-    lv_gnss_cockpit_init(t1);
+    lv_gnss_cockpit_init(lv_gnss_tabview_get_t1());
 
     if(sd_card) {
         // Initialize map display
-        lv_gnss_map_display_init(t2, zoomlevel);
+        lv_gnss_map_display_init(lv_gnss_tabview_get_t2(), zoomlevel);
         // set center to Lat=0,0, Lon=0.0 and position marker and arrow
         double lat = std::stof(latitude);
         double lon = std::stof(longitude);
@@ -401,7 +354,7 @@ extern "C" void app_main(void) {
     }
 
     // Initialize settings display
-    lv_gnss_settings_init(t3, powerOffCb, brightness_value);
+    lv_gnss_settings_init(lv_gnss_tabview_get_t3(), powerOffCb, brightness_value);
     set_brightness(brightness_value);
 
     // lv_timer to update current values from LC76G in lvgl every 200 ms
