@@ -123,7 +123,7 @@ void plusButtonCb(lv_event_t * e)
         lv_display_enable_invalidation(disp, false);
 
         ESP_LOGI(tag.c_str(), "Zoom in!");
-        map_display_set_zoom(new_zoom, currentLatPosition, currentLonPosition);
+        lv_gnss_map_display_set_zoom(new_zoom, currentLatPosition, currentLonPosition);
 
         // 3. Invalidation wieder erlauben
         lv_display_enable_invalidation(disp, true);
@@ -152,7 +152,7 @@ void minusButtonCb(lv_event_t * e)
         lv_display_enable_invalidation(disp, false);
 
         ESP_LOGI(tag.c_str(), "Zoom out!");
-        map_display_set_zoom(new_zoom, currentLatPosition, currentLonPosition);
+        lv_gnss_map_display_set_zoom(new_zoom, currentLatPosition, currentLonPosition);
 
         // 3. Invalidation wieder erlauben
         lv_display_enable_invalidation(disp, true);
@@ -164,7 +164,7 @@ void minusButtonCb(lv_event_t * e)
 /**
  * @brief Initialize the map display
  */
-void map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
+void lv_gnss_map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
 {
     // Configure map tiles with multiple tile types and custom grid size
     const char* tile_folders[] = {"tiles1"};
@@ -433,7 +433,7 @@ void map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
     ESP_LOGI(tag.c_str(), "Map display initialized");
 }
 
-void map_display_set_current_values(int angle, int speed, int altitude, double lat, double lon, const char* xtime)
+void lv_gnss_map_display_set_current_values(int angle, int speed, int altitude, double lat, double lon, const char* xtime)
 {
     lv_label_set_text_fmt(tacho, "%3d km/h", speed);
     lv_obj_invalidate(tacho);
@@ -450,7 +450,7 @@ void map_display_set_current_values(int angle, int speed, int altitude, double l
 
     if(lat != 0 && lon != 0) {
         bsp_display_unlock();
-        map_display_set_center_from_gps(lat, lon);
+        lv_gnss_map_display_set_center_from_gps(lat, lon);
         bsp_display_lock(0);
     }
 }
@@ -461,7 +461,7 @@ void map_display_set_current_values(int angle, int speed, int altitude, double l
  * @param lat Latitude in degrees
  * @param lon Longitude in degrees
  */
-void map_display_load_location(double lat, double lon)
+void lv_gnss_map_display_load_location(double lat, double lon)
 {
     if (!map_handle) {
         ESP_LOGE(tag.c_str(), "Map not initialized");
@@ -515,7 +515,7 @@ void map_display_load_location(double lat, double lon)
  * @param lat Current latitude
  * @param lon Current longitude
  */
-void map_display_set_tile_type(int tile_type, double lat, double lon)
+void lv_gnss_map_display_set_tile_type(int tile_type, double lat, double lon)
 {
     bsp_display_lock(0);
 
@@ -540,7 +540,7 @@ void map_display_set_tile_type(int tile_type, double lat, double lon)
     if (map_tiles_set_tile_type(map_handle, tile_type)) {
         bsp_display_unlock();
         // Reload tiles for the new type
-        map_display_load_location(lat, lon);
+        lv_gnss_map_display_load_location(lat, lon);
         bsp_display_lock(0);
     }
     bsp_display_unlock();
@@ -553,7 +553,7 @@ void map_display_set_tile_type(int tile_type, double lat, double lon)
  * @param lat Current latitude
  * @param lon Current longitude
  */
-void map_display_set_zoom(int zoom, double lat, double lon)
+void lv_gnss_map_display_set_zoom(int zoom, double lat, double lon)
 {
     if (!map_handle) {
         ESP_LOGE(tag.c_str(), "Map not initialized");
@@ -567,7 +567,7 @@ void map_display_set_zoom(int zoom, double lat, double lon)
     bsp_display_unlock();
 
     // Show tiles for the new zoom level and position
-    map_display_set_center_from_gps(lat, lon);
+    lv_gnss_map_display_set_center_from_gps(lat, lon);
 }
 
 /**
@@ -576,7 +576,7 @@ void map_display_set_zoom(int zoom, double lat, double lon)
  * @param lat Latitude in degrees
  * @param lon Longitude in degrees
  */
-void map_display_set_center_from_gps(double lat, double lon)
+void lv_gnss_map_display_set_center_from_gps(double lat, double lon)
 {
     if (!map_handle) {
         ESP_LOGE(tag.c_str(), "Map not initialized");
@@ -593,7 +593,7 @@ void map_display_set_center_from_gps(double lat, double lon)
         bsp_display_unlock();
         ESP_LOGW(tag.c_str(), "GPS position outside inner half of outer tiles, reloading map");
         // if not, load tiles for location
-        map_display_load_location(lat, lon);
+        lv_gnss_map_display_load_location(lat, lon);
         bsp_display_lock(0);
     }
 
@@ -661,7 +661,7 @@ void map_display_set_center_from_gps(double lat, double lon)
 /**
  * @brief Clean up map display resources
  */
-void map_display_cleanup(void)
+void lv_gnss_map_display_cleanup(void)
 {
     bsp_display_lock(0);
 

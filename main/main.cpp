@@ -143,7 +143,7 @@ extern "C" void my_gnss_lvgl_updater(lv_timer_t * timer) {
             lat = std::stof(lc76gReceiver->getLatitudeDeg());
             lon = std::stof(lc76gReceiver->getLongitudeDeg());
         }
-        map_display_set_current_values(lc76gReceiver->getAngle(), lc76gReceiver->getSpeed(), lc76gReceiver->getAltitude(), lat, lon, xtime_tz.substr(0,5).c_str());
+        lv_gnss_map_display_set_current_values(lc76gReceiver->getAngle(), lc76gReceiver->getSpeed(), lc76gReceiver->getAltitude(), lat, lon, xtime_tz.substr(0,5).c_str());
     }
 }
 
@@ -393,11 +393,11 @@ extern "C" void app_main(void) {
 
     if(sd_card) {
         // Initialize map display
-        map_display_init(t2, zoomlevel);
+        lv_gnss_map_display_init(t2, zoomlevel);
         // set center to Lat=0,0, Lon=0.0 and position marker and arrow
         double lat = std::stof(latitude);
         double lon = std::stof(longitude);
-        map_display_set_center_from_gps(lat, lon);
+        lv_gnss_map_display_set_center_from_gps(lat, lon);
     }
 
     // Initialize settings display
