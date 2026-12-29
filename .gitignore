@@ -41,4 +41,6 @@ scripts/
 main/secrets.h
 dependencies.lock
 
+sdkconfig
+sdkconfig.old
 
