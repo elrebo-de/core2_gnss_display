@@ -28,6 +28,8 @@ The Map view can be activated by pressing the tab "Map".
 
 The Map view shows an OpenStreetMap with a marker at the current location. The map data must be available on the SD card in the CORE2.
 
+![picture](IMG_5951Arrow2.png "Marker with arrow")
+
 The direction of movement is shown with a darkred arrow at the marker position. It is only shown, when the velocity is greater than 2 km/h.
 
 The velocity is shown at the top.
