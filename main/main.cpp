@@ -347,10 +347,10 @@ extern "C" void app_main(void) {
     if(sd_card) {
         // Initialize map display
         lv_gnss_map_display_init(lv_gnss_tabview_get_t2(), zoomlevel);
-        // set center to Lat=0,0, Lon=0.0 and position marker and arrow
+        // set center to Lat=0,0, Lon=0.0
         double lat = std::stof(latitude);
         double lon = std::stof(longitude);
-        lv_gnss_map_display_set_center_from_gps(lat, lon);
+        lv_gnss_map_display_set_location(lat, lon);
     }
 
     // Initialize settings display

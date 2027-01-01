@@ -2,7 +2,7 @@
 
 This project uses an M5STACK CORE2 V1.1 SoC together with a Waveshare LC76G GNSS Module to display Satellite data.
 
-![picture](IMG_5950.png "CORE2 GNSS Display Cockpit View")
+![picture](IMG_6242.png "CORE2 GNSS Display Cockpit View")
 
 On the left side of the picture you see the Waveshare LC76G GNSS Module and on the right side the CORE2 V1.1 SoC, which displays the satellite data in the Cockpit tabview.
 
@@ -24,11 +24,11 @@ on the left from top to bottom:
 
 The Map view can be activated by pressing the tab "Map".
 
-![picture](IMG_5951.png "CORE2 GNSS Display Map View")
+![picture](IMG_6246.png "CORE2 GNSS Display Map View")
 
 The Map view shows an OpenStreetMap with a marker at the current location. The map data must be available on the SD card in the CORE2.
 
-The direction of movement is shown with a darkred arrow at the marker position.
+The direction of movement is shown with a darkred arrow at the marker position. It is only shown, when the velocity is greater than 2 km/h.
 
 The velocity is shown at the top.
 
@@ -36,11 +36,17 @@ The altitude is shown at the bottom.
 
 The current zoom level is shown in the top left corner.
 
-With the `+` and `-` buttons on the right side the map can be zoomed in and out.
+With the `in` and `out` buttons on the right side the map can be zoomed in and out.
+
+The initial mode for the map is "follow". In this mode, the map is centered to the current GPS location.
+
+![picture](IMG_6247.png "CORE2 GNSS Display Settings View")
+
+When the map is panned, "follow" mode is disabled. Now the map is no more centered to the current GPS location. The marker is removed and an additional button is shown, which can be used to recenter the map to the current GPS location.
 
 The "Settings" view can be activated by pressing the tab "Settings".
 
-![picture](IMG_5952.png "CORE2 GNSS Display Settings View")
+![picture](IMG_6248.png "CORE2 GNSS Display Settings View")
 
 Currently a slider ist shown to change the brightness of the display between 15 and 100%
 
@@ -61,80 +67,92 @@ In this project we transmit commands to the LC76G GNSS module to perform a hot s
 | RX                | G32             | connected to TX line of UART  |
 | TX                | G33             | connected to RX line of UART  |
 
-To transmit commands to the LC76G device and receive the GNSS data it uses the component `elrebo-de/generic_uart`. 
+To transmit commands to the LC76G device and receive the GNSS data it uses the component `elrebo-de/lc76g_receiver`. 
 
-To communicate with the power management unit (PMU) of the M5STACK CORE2 V1.1 (an AXP2101 chip) to disable the speaker amplifier and to power off the system it uses the component `elrebo-de/i2c_master`.
+To communicate with the power management unit (PMU) of the M5STACK CORE2 V1.1 (an AXP2101 chip) to disable the speaker amplifier and to power off the system it uses the component `elrebo-de/axp2101_pmu`.
 
 To store and retrieve data from non volatile flash storage it uses the component `elrebo-de/generic_nvsflash`.
 
 To set the system date and time to the values from the GNSS device it uses the component `elrebo-de/esp_time_adjust`. 
 
 ``` log
-I (1553) main_task: Calling app_main()
-I (2063) CORE2 GNSS Display: Configure local timezone
-I (2063) CORE2 GNSS Display: Configure GenericUart gnssUart
-I (2063) gnssUart: constructor
-I (2063) gnssUart: UART_HW_FIFO_LEN(2): 128
-I (2063) CORE2 GNSS Display: Configure SD card
-W (2073) i2c.master: Please check pull-up resistances whether be connected properly. Otherwise unexpected behavior would happen. For more detailed information, please read docs
-W (2233) M5Stack: Warning: Long filenames on SD card are disabled in menuconfig!
-I (2233) sdspi_transaction: cmd=52, R1 response: command not supported
-I (2273) sdspi_transaction: cmd=5, R1 response: command not supported
-I (2293) CORE2 GNSS Display: SD card successfully mounted at /sdcard!
-I (2293) CORE2 GNSS Display: Configure AXP2101 PMU
-I (2293) CORE2 GNSS Display: AXP2101 PMU Detected (M5Stack Core2 v1.1)
-I (2303) CORE2 GNSS Display: I2cMaster
-I (2303) CORE2 GNSS Display: I2cDevice AXP2101 PMU
-I (2313) CORE2 GNSS Display: AXP2101 I2C interface successfully established via esp_bsp!
-I (2313) CORE2 GNSS Display: Configure Display
-PSRAM successfully activated! Free storage: 4155272 Bytes
-I (2323) CORE2 GNSS Display: Configure GenericButton ppsSignal
-I (2333) ppsSignal: Button Type GPIO
-I (2333) button: IoT Button Version: 4.1.7
-I (2343) LVGL: Starting LVGL task
-I (2373) M5Stack: Install panel IO
-I (2373) M5Stack: Install LCD driver
-I (2373) ili9341: LCD panel create success, version: 2.1.0
-I (2943) map_tiles: Map tiles initialized with base path: /sdcard, 1 tile types, current type: esp_sd_tiles, zoom: 16, grid: 3x3
-I (3023) basic_map_display: Map display initialized
-I (3023) basic_map_display: Loading map for GPS: 52.470230, 9.756270
-I (3033) map_tiles: GPS to tile: tile_x=34543, tile_y=21506, offset_x=19, offset_y=192
-W (3153) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34543/21506.bin
-W (3153) basic_map_display: Failed to load tile 0 (34543, 21506)
-W (3273) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34544/21506.bin
-W (3273) basic_map_display: Failed to load tile 1 (34544, 21506)
-W (3403) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34545/21506.bin
-W (3403) basic_map_display: Failed to load tile 2 (34545, 21506)
-W (3523) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34543/21507.bin
-W (3523) basic_map_display: Failed to load tile 3 (34543, 21507)
-W (3643) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34544/21507.bin
-W (3643) basic_map_display: Failed to load tile 4 (34544, 21507)
-W (3773) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34545/21507.bin
-W (3773) basic_map_display: Failed to load tile 5 (34545, 21507)
-W (3893) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34543/21508.bin
-W (3893) basic_map_display: Failed to load tile 6 (34543, 21508)
-W (4013) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34544/21508.bin
-W (4013) basic_map_display: Failed to load tile 7 (34544, 21508)
-W (4143) map_tiles: Tile not found: /sdcard/esp_sd_tiles/16/34545/21508.bin
-W (4143) basic_map_display: Failed to load tile 8 (34545, 21508)
-I (4143) basic_map_display: Map tiles loaded for location
-I (4163) ppsSignal: RegisterCallbackForEvent called
-I (4163) CORE2 GNSS Display: Battery Voltage: 4101 mV, Charge State: Charging(2) (86 %)
-W (4433) basic_map_display: GPS position outside inner half of outer tiles, reloading map
-I (4433) basic_map_display: Loading map for GPS: 49.470039, 8.755991
-I (4433) map_tiles: GPS to tile: tile_x=34360, tile_y=22374, offset_x=250, offset_y=118
-I (4973) basic_map_display: Loaded tile 0 (34360, 22374)
-I (5473) basic_map_display: Loaded tile 1 (34361, 22374)
-I (5893) basic_map_display: Loaded tile 2 (34362, 22374)
-I (6393) basic_map_display: Loaded tile 3 (34360, 22375)
-I (6883) basic_map_display: Loaded tile 4 (34361, 22375)
-I (7303) basic_map_display: Loaded tile 5 (34362, 22375)
-I (7803) basic_map_display: Loaded tile 6 (34360, 22376)
-I (8283) basic_map_display: Loaded tile 7 (34361, 22376)
-I (8703) basic_map_display: Loaded tile 8 (34362, 22376)
-I (8703) basic_map_display: Map tiles loaded for location
-I (34173) CORE2 GNSS Display: Battery Voltage: 4105 mV, Charge State: Charging(2) (86 %)
-I (64173) CORE2 GNSS Display: Battery Voltage: 4110 mV, Charge State: Charging(2) (87 %)
+I (1296) main_task: Calling app_main()
+I (1821) CORE2 GNSS Display: Configure TimeAdjust
+I (1822) TimeAdjust: setTimezone: CET-1CEST,M3.5.0,M10.5.0
+I (1822) CORE2 GNSS Display: Configure SD card
+W (1973) M5Stack: Warning: Long filenames on SD card are disabled in menuconfig!
+I (1975) sdspi_transaction: cmd=52, R1 response: command not supported
+I (2018) sdspi_transaction: cmd=5, R1 response: command not supported
+I (2043) CORE2 GNSS Display: SD card successfully mounted at /sdcard!
+I (2043) CORE2 GNSS Display: Configure AXP2101 PMU
+I (2043) CORE2 GNSS Display: I2cMaster
+I (2044) CORE2 GNSS Display: AXP2101 PMU Detected (M5Stack Core2 v1.1)
+I (2046) CORE2 GNSS Display: AXP2101 I2C interface successfully established via esp_bsp!
+I (2047) CORE2 GNSS Display: Configure Display
+PSRAM successfully activated! Free storage: 4187696 Bytes
+I (2049) CORE2 GNSS Display: Configure Lc76gReceiver
+I (2051) Lc76gReceiver: setUartNum: 2
+I (2051) Lc76gReceiver: setUartBufferSize: 2048
+I (2053) Lc76gReceiver: setUartTxPin: 32
+I (2053) Lc76gReceiver: setUartRxPin: 33
+I (2054) Lc76gReceiver: setGnssRefreshRate: 200
+I (2055) Lc76gReceiver: initialize: Configure GenericUart gnssUart
+I (2057) gnssUart: constructor with readCb, internal rx_task_for_pattern_detection and pattern detection
+I (2060) uart: queue free spaces: 20
+I (2061) gnssUart: Starting RX task for pattern detection ...
+I (2061) gnssUart: Tag: gnssUart
+I (2062) gnssUart: UartNum: 2
+I (2063) gnssUart: UartBufferSize: 2048
+I (2064) gnssUart: Command written: $PAIR004*3E
+
+I (2315) gnssUart: Command written: $PAIR062,0,1*3F
+
+I (2415) gnssUart: Command written: $PAIR062,4,1*3B
+
+I (2515) gnssUart: Command written: $PAIR062,5,1*3A
+
+I (2615) gnssUart: Command written: $PAIR062,1,0*3F
+
+I (2715) gnssUart: Command written: $PAIR062,2,0*3C
+
+I (2815) gnssUart: Command written: $PAIR062,3,0*3D
+
+I (2915) gnssUart: Command written: $PAIR050,200*21
+
+I (3015) LVGL: Starting LVGL task
+I (3048) M5Stack: Install panel IO
+I (3049) M5Stack: Install LCD driver
+I (3049) ili9341: LCD panel create success, version: 2.1.0
+I (3216) CORE2 GNSS Display: Axp2101Pmu: Disable Speaker amplifier (ALDO3)
+I (3217) M5Stack: Setting LCD backlight: 30%
+I (3312) map_tile_cache: Cache ready: 12 slots (1536 KB) from /sdcard//tiles1
+I (3320) map_tile_cache: /sdcard/tiles1 holds 9 zoom level(s): z9 to z17
+I (3320) lv_gnss_map_display: Card holds z9 to z17
+I (3342) lv_gnss_map_display: Map display initialized
+I (3374) lv_gnss_map_display: Location set to GPS coordinates: latitude 49.470047, longitude 8.755940
+I (3479) main_task: Returned from app_main()
+W (3566) map_tile_cache: Tile not on card: /sdcard//tiles1/16/32767/32767.bin
+I (3678) TimeAdjust: adjustTime: Local time: 01.01.2027 20:07:09 CET
+I (3688) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+W (3778) map_tile_cache: Tile not on card: /sdcard//tiles1/16/32768/32767.bin
+I (3883) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+W (3985) map_tile_cache: Tile not on card: /sdcard//tiles1/16/32767/32768.bin
+I (4083) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+W (4196) map_tile_cache: Tile not on card: /sdcard//tiles1/16/32768/32768.bin (further misses logged at DEBUG)
+I (4282) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+I (4486) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+I (4716) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+I (4921) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+I (5121) lv_gnss_map_display: Time: 20:07, Latitude: 49.470074, Longitude: 8.755939, Altitude: 403, Speed: 2  
+...
+I (32789) lv_gnss_map_display: Time: 20:07, Latitude: 49.470066, Longitude: 8.755965, Altitude: 401, Speed: 0  
+I (32988) lv_gnss_map_display: Time: 20:07, Latitude: 49.470066, Longitude: 8.755967, Altitude: 400, Speed: 0  
+I (33188) lv_gnss_map_display: Time: 20:07, Latitude: 49.470066, Longitude: 8.755968, Altitude: 400, Speed: 0  
+I (33388) lv_gnss_map_display: Time: 20:07, Latitude: 49.470066, Longitude: 8.755969, Altitude: 400, Speed: 0  
+I (33476) CORE2 GNSS Display: 01.01.27 20:07:38 Battery Voltage: 4158 mV, Charge State: Discharging(4) (100 %)
+I (33477) CORE2 GNSS Display: heap 222 KB internal / 2543 KB PSRAM
+I (33588) lv_gnss_map_display: Time: 20:07, Latitude: 49.470066, Longitude: 8.755964, Altitude: 400, Speed: 0  
+I (33788) lv_gnss_map_display: Time: 20:07, Latitude: 49.470066, Longitude: 8.755960, Altitude: 399, Speed: 0  
 ```
 
 # Known problems
@@ -143,17 +161,17 @@ I (64173) CORE2 GNSS Display: Battery Voltage: 4110 mV, Charge State: Charging(2
 
 # Next steps
 
-Strictly separate the data gathering from the lvgl rendering.
+Done: Strictly separate the data gathering from the lvgl rendering.
 
-* Data gathering should be event driven or timer driven.
-* The rendering of the gathered data should be driven by LVGL timer tasks.
+* Done: Data gathering should be event driven or timer driven.
+* Done: The rendering of the gathered data should be driven by LVGL timer tasks.
 
 ## Cockpit view
 
 ## Map view
 
-* Switch map_tiles functionality to the new version 2.0.
-* Implement mode where the display does not follow the GPS signal and a button to re-focus (see new map_tiles functionality).
+* Done: Switch map_tiles functionality to the new version 2.0.
+* Done: Implement mode where the display does not follow the GPS signal and a button to re-focus (see new map_tiles functionality).
 
 ## Settings view
 

@@ -9,49 +9,22 @@ static std::string tag("lv_gnss_map_display");
 LV_IMAGE_DECLARE(arrow_up_11_20_a);
 LV_FONT_DECLARE(my_montserrat_14);
 
-// Map tiles handle
-// Internal structure for map tiles instance
-struct map_tiles_t {
-    // Configuration
-    char* base_path;
-    char* tile_folders[MAP_TILES_MAX_TYPES];
-    int tile_type_count;
-    int current_tile_type;
-    int grid_cols;
-    int grid_rows;
-    int tile_count;
-    int zoom;
-    bool use_spiram;
-    bool initialized;
-
-    // Tile management
-    int tile_x;
-    int tile_y;
-    int marker_offset_x;
-    int marker_offset_y;
-    bool tile_loading_error;
-
-    // Tile data - arrays will be allocated dynamically based on actual grid size
-    uint8_t** tile_bufs;
-    lv_image_dsc_t* tile_imgs;
-};
-
-static map_tiles_handle_t map_handle = NULL;
-
 static double currentLatPosition = 0.;
 static double currentLonPosition = 0.;
 
-// LVGL objects for displaying tiles
-static lv_obj_t* map_container = NULL;
-static lv_obj_t** tile_images = NULL;  // Dynamic array for configurable grid
-static lv_obj_t** tile_borders = NULL;  // Dynamic array for configurable grid
-static int grid_cols = 0, grid_rows = 0, tile_count = 0;
+// LVGL object for route
+static map_route_handle_t s_route;
+
+// LVGL object for map
+static lv_obj_t *s_map;
 
 static lv_obj_t* marker = NULL;
 
 static lv_obj_t * copyright = NULL;
 static lv_obj_t * plusButton = NULL;
 static lv_obj_t * minusButton = NULL;
+
+static lv_obj_t * reCenterButton = NULL;
 
 static lv_obj_t * tacho = NULL;
 static lv_obj_t * hoehe = NULL;
@@ -61,74 +34,76 @@ static lv_obj_t * zoomlevel = NULL;
 
 static lv_style_t style_plusActive;
 static lv_style_t style_minusActive;
+static lv_style_t style_reCenterActive;
 // Style für ganz große Schrift erstellen
 static lv_style_t style_very_large;
 // Style für große Schrift erstellen
 static lv_style_t style_large;
 
-// additional function for map_tiles
-bool map_tiles_is_gps_within_inner_half_of_outer_tiles(map_tiles_handle_t handle, double lat, double lon)
+// Callback function for mapDrag event disabling follow mode
+void reCenterButtonCb(lv_event_t * e);
+void mapDragCb(lv_event_t * e)
 {
-    if (!handle || !handle->initialized) {
-        return false;
+    lv_event_code_t code = lv_event_get_code(e);
+    if(code == LV_EVENT_VALUE_CHANGED && !map_view_get_follow(s_map)) {
+        ESP_LOGI(tag.c_str(), "Map dragged!");
+        map_view_set_follow(s_map, false);
+        ESP_LOGI(tag.c_str(), "-> follow disabled!");
+        // reCenter button
+        if(reCenterButton == NULL) {
+            reCenterButton = lv_btn_create(lv_obj_get_parent(s_map));
+            lv_obj_set_pos(reCenterButton, 270, 80);
+            lv_obj_set_size(reCenterButton, 40, 40);
+
+            // Event-Callback an den Button hängen
+            lv_obj_add_event_cb(reCenterButton, reCenterButtonCb, LV_EVENT_ALL, NULL);
+
+            // Text auf dem Button platzieren
+            lv_obj_t * label = lv_label_create(reCenterButton);
+            lv_label_set_text(label, "o");
+            lv_obj_center(label);
+
+            lv_style_init(&style_reCenterActive);
+            // Grüne Hintergrundfarbe, wenn der Schalter "EIN" ist
+            lv_style_set_bg_color(&style_reCenterActive, lv_palette_main(LV_PALETTE_GREEN));
+            // Style explizit für den PRESSED-Zustand zuweisen
+            lv_obj_add_style(plusButton, &style_reCenterActive, LV_STATE_PRESSED);
+        }
     }
-
-    double x, y;
-    map_tiles_gps_to_tile_xy(handle, lat, lon, &x, &y);
-
-    int gps_tile_x = (int)x;
-    int gps_tile_y = (int)y;
-
-    // Calculate pixel offset within the tile
-    int offset_x = (int)((x - (int)x) * MAP_TILES_TILE_SIZE);
-    int offset_y = (int)((y - (int)y) * MAP_TILES_TILE_SIZE);
-
-    bool within_x = (gps_tile_x >= handle->tile_x && gps_tile_x < handle->tile_x + handle->grid_cols);
-    if(gps_tile_x == handle->tile_x) {
-        if(offset_x <= MAP_TILES_TILE_SIZE / 2) within_x = false;
-    }
-    else if(gps_tile_x == handle->tile_x + handle->grid_cols - 1) {
-        if(offset_x >= MAP_TILES_TILE_SIZE / 2) within_x = false;
-    }
-
-    bool within_y = (gps_tile_y >= handle->tile_y && gps_tile_y < handle->tile_y + handle->grid_rows);
-        if(gps_tile_y == handle->tile_y) {
-        if(offset_y <= MAP_TILES_TILE_SIZE / 2) within_y = false;
-    }
-    else if(gps_tile_y == handle->tile_y + handle->grid_cols - 1) {
-        if(offset_y >= MAP_TILES_TILE_SIZE / 2) within_y = false;
-    }
-
-    return within_x && within_y;
 }
 
-// Callback-Funktion für den PowerOff Button click
+// Callback function for reCenter Button click
+void reCenterButtonCb(lv_event_t * e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if(code == LV_EVENT_CLICKED) {
+        ESP_LOGI(tag.c_str(), "reCenterButton clicked!");
+        map_view_set_follow(s_map, true);
+
+        if (reCenterButton) {
+            lv_obj_delete(reCenterButton);
+            reCenterButton = NULL;
+        }
+    }
+}
+
+// Callback function for Plus Button click
 void plusButtonCb(lv_event_t * e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if(code == LV_EVENT_CLICKED) {
         ESP_LOGI(tag.c_str(), "PlusButton clicked!");
 
-        int new_zoom = map_tiles_get_zoom(map_handle) + 1;
+        int new_zoom = map_view_get_zoom(s_map) + 1;
         lv_label_set_text_fmt(zoomlevel, "%2d", new_zoom);
-        lv_display_t *disp = lv_display_get_default();
-        lv_refr_now(disp);
-
         {
             // set current value of zoomlevel in nvsFlash
             GenericNvsFlash nvsGnss(std::string("nvsGnss"), std::string("gnss"), NVS_READWRITE);
             nvsGnss.SetU8("zoomlevel", new_zoom);
         }
-        // 2. Das automatische Vormerken von Änderungen stoppen (Freeze)
-        lv_display_enable_invalidation(disp, false);
 
         ESP_LOGI(tag.c_str(), "Zoom in!");
-        lv_gnss_map_display_set_zoom(new_zoom, currentLatPosition, currentLonPosition);
-
-        // 3. Invalidation wieder erlauben
-        lv_display_enable_invalidation(disp, true);
-        // 4. Einmalig manuell das Neuzeichnen aller geänderten Bereiche erzwingen
-        lv_refr_now(disp);
+        map_view_zoom_in(s_map);
     }
 }
 
@@ -138,26 +113,16 @@ void minusButtonCb(lv_event_t * e)
     if(code == LV_EVENT_CLICKED) {
         ESP_LOGI(tag.c_str(), "MinusButton clicked!");
 
-        int new_zoom = map_tiles_get_zoom(map_handle) - 1;
+        int new_zoom = map_view_get_zoom(s_map) - 1;
         lv_label_set_text_fmt(zoomlevel, "%2d", new_zoom);
-        lv_display_t *disp = lv_display_get_default();
-        lv_refr_now(disp);
-
         {
             // set current value of zoomlevel in nvsFlash
             GenericNvsFlash nvsGnss(std::string("nvsGnss"), std::string("gnss"), NVS_READWRITE);
             nvsGnss.SetU8("zoomlevel", new_zoom);
         }
-        // 2. Das automatische Vormerken von Änderungen stoppen (Freeze)
-        lv_display_enable_invalidation(disp, false);
 
         ESP_LOGI(tag.c_str(), "Zoom out!");
-        lv_gnss_map_display_set_zoom(new_zoom, currentLatPosition, currentLonPosition);
-
-        // 3. Invalidation wieder erlauben
-        lv_display_enable_invalidation(disp, true);
-        // 4. Einmalig manuell das Neuzeichnen aller geänderten Bereiche erzwingen
-        lv_refr_now(disp);
+        map_view_zoom_out(s_map);
     }
 }
 
@@ -166,103 +131,37 @@ void minusButtonCb(lv_event_t * e)
  */
 void lv_gnss_map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
 {
-    // Configure map tiles with multiple tile types and custom grid size
-    const char* tile_folders[] = {"tiles1"};
-    map_tiles_config_t config = {
-        .base_path = "/sdcard",
-        .tile_folders = {tile_folders[0]},
-        .tile_type_count = 1,
-        .grid_cols = 3,          // 5x5 grid (configurable)
-        .grid_rows = 3,
-        .default_zoom = current_zoomlevel,
-        .use_spiram = true,
-        .default_tile_type = 0,  // Start with street map
-    };
-
     bsp_display_lock(0);
 
-    // Initialize map tiles
-    map_handle = map_tiles_init(&config);
-    if (!map_handle) {
-        ESP_LOGE(tag.c_str(), "Failed to initialize map tiles");
+    s_map = map_view_create(parent);
+    if (!s_map) {
         bsp_display_unlock();
         return;
     }
-    
-    // Get grid dimensions
-    map_tiles_get_grid_size(map_handle, &grid_cols, &grid_rows);
-    tile_count = map_tiles_get_tile_count(map_handle);
-    
-    // Allocate tile images array
-    tile_images = (lv_obj_t**) malloc(tile_count * sizeof(lv_obj_t*));
-    if (!tile_images) {
-        ESP_LOGE(tag.c_str(), "Failed to allocate tile images array");
-        map_tiles_cleanup(map_handle);
-        bsp_display_unlock();
-        return;
-    }
-    
-    // Create map container
-    map_container = lv_obj_create(parent);
+    lv_obj_set_size(s_map, /* size_px */ 320, /* size_px */ 210);
+    lv_obj_center(s_map);
 
-    // Fit container exactly to the screen size
-    lv_obj_set_size(map_container, LV_PCT(100), LV_PCT(100));
-    // Enable scrolling inside the container for its children
-    //lv_obj_add_flag(map_container, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scrollable(map_container, true);
-    lv_obj_center(map_container);
-    lv_obj_set_style_pad_all(map_container, 0, 0);
-    lv_obj_set_style_border_width(map_container, 0, 0);
-    
-    // Create image widgets for each tile
-    for (int i = 0; i < tile_count; i++) {
-        tile_images[i] = lv_image_create(map_container);
-        
-        // Position tile in grid
-        int row = i / grid_cols;
-        int col = i % grid_cols;
-        lv_obj_set_pos(tile_images[i], 
-                      col * MAP_TILES_TILE_SIZE,
-                      row * MAP_TILES_TILE_SIZE);
-        lv_obj_set_size(tile_images[i], MAP_TILES_TILE_SIZE, MAP_TILES_TILE_SIZE);
-    }
+    // mapDragEvent-Callback an die Map hängen
+    lv_obj_add_event_cb(s_map, mapDragCb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    // Allocate tile borders array
-    tile_borders = (lv_obj_t**) malloc((tile_count+1) * sizeof(lv_obj_t*));
-    if (!tile_borders) {
-        ESP_LOGE(tag.c_str(), "Failed to allocate tile borders array");
-        map_tiles_cleanup(map_handle);
-        bsp_display_unlock();
+    if (!map_view_set_tile_source(s_map, "/sdcard", "/tiles1", 12, true)) {
+        ESP_LOGE(tag.c_str(), "No tile cache at %s/%s", "/sdcard", "/tiles1");
         return;
     }
 
-    // Create border widgets for each tile
-    for (int i = 0; i < tile_count; i++) {
-        tile_borders[i] = lv_obj_create(map_container);
-
-        // Position border in grid
-        int row = i / grid_cols;
-        int col = i % grid_cols;
-        lv_obj_set_pos(tile_borders[i],
-                      col * MAP_TILES_TILE_SIZE,
-                      row * MAP_TILES_TILE_SIZE);
-        lv_obj_set_size(tile_borders[i], MAP_TILES_TILE_SIZE, MAP_TILES_TILE_SIZE);
-        lv_obj_set_style_bg_opa(tile_borders[i], LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(tile_borders[i], 1, 0); // 3-pixel thick border
-        lv_obj_set_style_border_color(tile_borders[i], lv_palette_main(LV_PALETTE_GREY), 0);
-        lv_obj_set_style_pad_all(tile_borders[i], 0, 0);
+    /* Clamp the view to what the card actually holds. A corridor download
+     * covers a few zoom levels and nothing else, and asking for another one is
+     * not an error anywhere in the stack - it just draws placeholders, which
+     * looks like a broken map rather than a missing download. */
+    int card_min = 0, card_max = 0;
+    if (map_tile_cache_probe_zooms("/sdcard", "tiles1", &card_min, &card_max) > 0) {
+        ESP_LOGI(tag.c_str(), "Card holds z%d to z%d", card_min, card_max);
+        map_view_set_zoom_range(s_map, card_min, card_max);
+        map_view_set_zoom(s_map, 16);
     }
-    // create border for half of outer tiles
-    tile_borders[tile_count] = lv_obj_create(map_container);
-    // Position border in grid
-     lv_obj_set_pos(tile_borders[tile_count],
-                  MAP_TILES_TILE_SIZE / 2,
-                  MAP_TILES_TILE_SIZE / 2);
-    lv_obj_set_size(tile_borders[tile_count], (grid_cols - 1) * MAP_TILES_TILE_SIZE, (grid_rows - 1) * MAP_TILES_TILE_SIZE);
-    lv_obj_set_style_bg_opa(tile_borders[tile_count], LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(tile_borders[tile_count], 2, 0); // 3-pixel thick border
-    lv_obj_set_style_border_color(tile_borders[tile_count], lv_palette_main(LV_PALETTE_GREEN), 0);
-    lv_obj_set_style_pad_all(tile_borders[tile_count], 0, 0);
+
+    // initialize follow = true
+    map_view_set_follow(s_map, true);
 
     // + button
     if(plusButton == NULL) {
@@ -275,7 +174,7 @@ void lv_gnss_map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
 
         // Text auf dem Button platzieren
         lv_obj_t * label = lv_label_create(plusButton);
-        lv_label_set_text(label, "+");
+        lv_label_set_text(label, "in");
         lv_obj_center(label);
 
         lv_style_init(&style_plusActive);
@@ -297,7 +196,7 @@ void lv_gnss_map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
 
         // Text auf dem Button platzieren
         lv_obj_t * label = lv_label_create(minusButton);
-        lv_label_set_text(label, "-");
+        lv_label_set_text(label, "out");
         lv_obj_center(label);
 
         lv_style_init(&style_minusActive);
@@ -308,8 +207,8 @@ void lv_gnss_map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
     }
 
     // Copyright notice
-    uint32_t width = lv_obj_get_width(map_container);
-    uint32_t height = lv_obj_get_height(map_container);
+    uint32_t width = 320;
+    uint32_t height = 210;
     if(copyright == NULL) {
         copyright = lv_label_create(parent);
         lv_obj_set_width(copyright, width);
@@ -318,39 +217,6 @@ void lv_gnss_map_display_init(lv_obj_t * parent, uint8_t current_zoomlevel)
         lv_label_set_text(copyright, "© OpenStreetMap Contributors ");
         lv_obj_set_style_text_align(copyright, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_pos(copyright, 0, height - 15);
-    }
-
-    if (!marker) {
-        marker = lv_obj_create(map_container);
-        lv_obj_set_size(marker, 11, 11);
-        lv_obj_set_style_bg_color(marker, lv_color_hex(0xFF0000), 0);
-        lv_obj_set_style_radius(marker, 5, 0);
-        lv_obj_set_style_border_width(marker, 1, 0);
-        lv_obj_set_style_border_color(marker, lv_color_hex(0xFFFFFF), 0);
-
-        // set marker object to center
-        lv_obj_set_pos(marker, grid_cols * MAP_TILES_TILE_SIZE / 2 - 5, grid_rows * MAP_TILES_TILE_SIZE / 2 - 5);
-    }
-
-    if(!arrow) {
-        arrow = lv_image_create(map_container);
-        lv_image_set_src(arrow, &arrow_up_11_20_a);
-
-        // 3. Define the widget dimension constraints explicitly
-        lv_obj_set_size(arrow, 11, 20);
-
-        // 5. Establish the center pivot point for rotation
-        // For a 11x20 icon, the exact center point is (5, 19)
-        lv_image_set_pivot(arrow, 5, 19);
-
-        // 4. Set the exact coordinates
-        // set marker object to center  minus (11/2, 20)
-        lv_obj_set_pos(arrow, grid_cols * MAP_TILES_TILE_SIZE / 2 - 5, grid_rows * MAP_TILES_TILE_SIZE / 2 - 19);
-
-        // 6. Set the angle (LVGL v9 uses 0.1-degree precision units)
-        // Formula: angle_value = degrees * 10
-        // Example: For 45°, pass 450. For 120.5°, pass 1205.
-        lv_image_set_rotation(arrow, 0 * 10);
     }
 
     if(!tacho) {
@@ -439,73 +305,68 @@ void lv_gnss_map_display_set_current_values(int angle, int speed, int altitude, 
     lv_obj_invalidate(tacho);
     lv_label_set_text_fmt(hoehe, "%3d m asl", altitude);
     lv_obj_invalidate(hoehe);
-    if (speed > 2) {
-        lv_image_set_rotation(arrow, angle * 10);
-        lv_obj_invalidate(arrow);
-    }
     lv_label_set_text_fmt(time, "%s", xtime);
     lv_obj_invalidate(time);
-    lv_label_set_text_fmt(zoomlevel, "%2d", map_tiles_get_zoom(map_handle));
+    lv_label_set_text_fmt(zoomlevel, "%2d", map_view_get_zoom(s_map));
     lv_obj_invalidate(zoomlevel);
 
-    if(lat != 0 && lon != 0) {
-        bsp_display_unlock();
-        lv_gnss_map_display_set_center_from_gps(lat, lon);
-        bsp_display_lock(0);
-    }
-}
+    if(lat != 0 && lon != 0 && map_view_get_follow(s_map)) {
+        map_view_set_center(s_map, lat, lon);
 
-/**
- * @brief Load and display map tiles for a GPS location
- * 
- * @param lat Latitude in degrees
- * @param lon Longitude in degrees
- */
-void lv_gnss_map_display_load_location(double lat, double lon)
-{
-    if (!map_handle) {
-        ESP_LOGE(tag.c_str(), "Map not initialized");
-        return;
-    }
-    
-    ESP_LOGI(tag.c_str(), "Loading map for GPS: %.6f, %.6f", lat, lon);
-    
-    // Set center from GPS coordinates
-    map_tiles_set_center_from_gps(map_handle, lat, lon);
-    
-    // Get current tile position
-    int base_tile_x, base_tile_y;
-    map_tiles_get_position(map_handle, &base_tile_x, &base_tile_y);
+        if (!marker) {
+            marker = lv_obj_create(s_map);
+            lv_obj_set_size(marker, 11, 11);
+            lv_obj_set_style_bg_color(marker, lv_color_hex(0xFF0000), 0);
+            lv_obj_set_style_radius(marker, 5, 0);
+            lv_obj_set_style_border_width(marker, 1, 0);
+            lv_obj_set_style_border_color(marker, lv_color_hex(0xFFFFFF), 0);
 
-    // Load tiles in a configurable grid
-    for (int row = 0; row < grid_rows; row++) {
-        for (int col = 0; col < grid_cols; col++) {
-            int index = row * grid_cols + col;
-            int tile_x = base_tile_x + col;
-            int tile_y = base_tile_y + row;
-            
-            // Load the tile
-            bool loaded = map_tiles_load_tile(map_handle, index, tile_x, tile_y);
+            // set marker object to center
+            //lv_obj_set_pos(marker, grid_cols * MAP_TILES_TILE_SIZE / 2 - 5, grid_rows * MAP_TILES_TILE_SIZE / 2 - 5);
+            lv_obj_set_pos(marker, 160 - 5, 105 - 5);
+        }
 
-            bsp_display_lock(0);
+        // show arrow only if speed > 2 km/h
+        if(!arrow && speed > 2) {
+            arrow = lv_image_create(s_map);
+            lv_image_set_src(arrow, &arrow_up_11_20_a);
 
-            if (loaded) {
-                // Update the image widget
-                lv_image_dsc_t* img_dsc = map_tiles_get_image(map_handle, index);
-                if (img_dsc) {
-                    lv_image_set_src(tile_images[index], img_dsc);
-                    ESP_LOGI(tag.c_str(), "Loaded tile %d (%d, %d)", index, tile_x, tile_y);
-                }
-            } else {
-                ESP_LOGW(tag.c_str(), "Failed to load tile %d (%d, %d)", index, tile_x, tile_y);
-                // Set a placeholder or clear the image
-                lv_image_set_src(tile_images[index], NULL);
-            }
+            // 3. Define the widget dimension constraints explicitly
+            lv_obj_set_size(arrow, 11, 20);
 
-            bsp_display_unlock();
+            // 5. Establish the center pivot point for rotation
+            // For a 11x20 icon, the exact center point is (5, 19)
+            lv_image_set_pivot(arrow, 5, 19);
+
+            // 4. Set the exact coordinates
+            // set marker object to center  minus (11/2, 20)
+            //lv_obj_set_pos(arrow, grid_cols * MAP_TILES_TILE_SIZE / 2 - 5, grid_rows * MAP_TILES_TILE_SIZE / 2 - 19);
+            lv_obj_set_pos(arrow, 160 - 5, 105 - 19);
+
+            // 6. Set the angle (LVGL v9 uses 0.1-degree precision units)
+            // Formula: angle_value = degrees * 10
+            // Example: For 45°, pass 450. For 120.5°, pass 1205.
+            lv_image_set_rotation(arrow, angle * 10);
+        }
+        if(arrow && speed < 2) {
+            lv_obj_delete(arrow);
+            arrow = NULL;
         }
     }
-    ESP_LOGI(tag.c_str(), "Map tiles loaded for location");
+    else {
+        if (arrow) {
+            lv_obj_delete(arrow);
+            arrow = NULL;
+        }
+        if (marker) {
+            lv_obj_delete(marker);
+            marker = NULL;
+        }
+    }
+    char buffer [10];
+    itoa (angle,buffer,10);
+    ESP_LOGI(tag.c_str(), "Time: %s, Latitude: %lf, Longitude: %lf, Altitude: %d, Speed: %d %s %s",
+             xtime, lat, lon, altitude, speed, arrow ? ", Angle: " : "", arrow ? buffer : "");
 }
 
 /**
@@ -515,33 +376,32 @@ void lv_gnss_map_display_load_location(double lat, double lon)
  * @param lat Current latitude
  * @param lon Current longitude
  */
-void lv_gnss_map_display_set_tile_type(int tile_type, double lat, double lon)
+void lv_gnss_map_display_set_tile_type(int tile_type)
 {
     bsp_display_lock(0);
 
-    if (!map_handle) {
+    if (!s_map) {
         ESP_LOGE(tag.c_str(), "Map not initialized");
         bsp_display_unlock();
         return;
     }
     
-    // Validate tile type
-    int max_types = map_tiles_get_tile_type_count(map_handle);
-    if (tile_type < 0 || tile_type >= max_types) {
-        ESP_LOGW(tag.c_str(), "Invalid tile type %d (valid range: 0-%d)", tile_type, max_types - 1);
-        bsp_display_unlock();
-        return;
-    }
+    // ToDo: // Validate tile type
+    // ToDo: int max_types = map_tiles_get_tile_type_count(map_handle);
+    // ToDo: if (tile_type < 0 || tile_type >= max_types) {
+    // ToDo:     ESP_LOGW(tag.c_str(), "Invalid tile type %d (valid range: 0-%d)", tile_type, max_types - 1);
+    // ToDo:     bsp_display_unlock();
+    // ToDo:     return;
+    // ToDo: }
     
-    ESP_LOGI(tag.c_str(), "Setting tile type to %d (%s)", tile_type,
-             map_tiles_get_tile_type_folder(map_handle, tile_type));
+    // ToDo: ESP_LOGI(tag.c_str(), "Setting tile type to %d (%s)", tile_type,
+    // ToDo:          map_tiles_get_tile_type_folder(map_handle, tile_type));
     
     // Set tile type
-    if (map_tiles_set_tile_type(map_handle, tile_type)) {
+    if (!map_view_set_tile_source(s_map, /* MOUNT_POINT */ "/sdcard", /* folder */ "tiles1", /* CACHE_SLOTS */ 12, true)) {
+        ESP_LOGE(tag.c_str(), "No tile cache at %s/%s", "/sdcard", "tiles1");
         bsp_display_unlock();
-        // Reload tiles for the new type
-        lv_gnss_map_display_load_location(lat, lon);
-        bsp_display_lock(0);
+        return;
     }
     bsp_display_unlock();
  }
@@ -553,110 +413,42 @@ void lv_gnss_map_display_set_tile_type(int tile_type, double lat, double lon)
  * @param lat Current latitude
  * @param lon Current longitude
  */
-void lv_gnss_map_display_set_zoom(int zoom, double lat, double lon)
+void lv_gnss_map_display_set_zoom(int zoom)
 {
-    if (!map_handle) {
+    if (!s_map) {
         ESP_LOGE(tag.c_str(), "Map not initialized");
         return;
     }
     
     ESP_LOGI(tag.c_str(), "Setting zoom to %d", zoom);
-    // Update zoom level
-    bsp_display_lock(0);
-    map_tiles_set_zoom(map_handle, zoom);
-    bsp_display_unlock();
 
-    // Show tiles for the new zoom level and position
-    lv_gnss_map_display_set_center_from_gps(lat, lon);
+    bsp_display_lock(0);
+    map_view_set_zoom(s_map, zoom);
+    bsp_display_unlock();
 }
 
 /**
- * @brief Add a GPS marker to the map
- * 
+ * @brief Load and display map tiles for a GPS location
+ *
  * @param lat Latitude in degrees
  * @param lon Longitude in degrees
  */
-void lv_gnss_map_display_set_center_from_gps(double lat, double lon)
+void lv_gnss_map_display_set_location(double lat, double lon)
 {
-    if (!map_handle) {
+    if (!s_map) {
         ESP_LOGE(tag.c_str(), "Map not initialized");
         return;
     }
+
+    ESP_LOGI(tag.c_str(), "Location set to GPS coordinates: latitude %.6f, longitude %.6f", lat, lon);
 
     currentLatPosition = lat;
     currentLonPosition = lon;
 
     bsp_display_lock(0);
-
-    // Check if GPS position is within inner half of outer tiles
-    if (!map_tiles_is_gps_within_inner_half_of_outer_tiles(map_handle, lat, lon)) {
-        bsp_display_unlock();
-        ESP_LOGW(tag.c_str(), "GPS position outside inner half of outer tiles, reloading map");
-        // if not, load tiles for location
-        lv_gnss_map_display_load_location(lat, lon);
-        bsp_display_lock(0);
-    }
-
-    // Convert GPS to tile coordinates
-    double tile_x, tile_y;
-    map_tiles_gps_to_tile_xy(map_handle, lat, lon, &tile_x, &tile_y);
-    
-    // Get current grid position (top-left tile)
-    int base_tile_x, base_tile_y;
-    map_tiles_get_position(map_handle, &base_tile_x, &base_tile_y);
-    
-    // Calculate absolute pixel position of marker
-    int abs_px = (int)(tile_x * MAP_TILES_TILE_SIZE);
-    int abs_py = (int)(tile_y * MAP_TILES_TILE_SIZE);
-    
-    // Calculate top-left pixel position of current tile grid
-    int top_left_px_x = base_tile_x * MAP_TILES_TILE_SIZE;
-    int top_left_px_y = base_tile_y * MAP_TILES_TILE_SIZE;
-    
-    // Get scroll position if map is scrollable
-    lv_coord_t scroll_x = lv_obj_get_scroll_x(map_container);
-    lv_coord_t scroll_y = lv_obj_get_scroll_y(map_container);
-    
-    // Calculate marker position relative to current view
-    int marker_x = abs_px - top_left_px_x /*- scroll_x*/ - 5;  // -5 to center the 11px marker
-    int marker_y = abs_py - top_left_px_y /*- scroll_y*/ - 5;
-
-    // Calculate arrow position relative to current view
-    int arrow_x = abs_px - top_left_px_x /*- scroll_x*/ - 5;
-    int arrow_y = abs_py - top_left_px_y /*- scroll_y*/ - 19;
-
-    ESP_LOGD(tag.c_str(), "Marker calculation: tile_xy=(%.3f,%.3f) base=(%d,%d) abs_px=(%d,%d) scroll=(%d,%d) pixel=(%d,%d)",
-             tile_x, tile_y, base_tile_x, base_tile_y, abs_px, abs_py, scroll_x, scroll_y, marker_x, marker_y);
-    
-    // Check if marker is within visible bounds
-    int container_width = grid_cols * MAP_TILES_TILE_SIZE;
-    int container_height = grid_rows * MAP_TILES_TILE_SIZE;
-    if (marker_x < -10 || marker_x > container_width || marker_y < -10 || marker_y > container_height) {
-        ESP_LOGW(tag.c_str(), "Marker at (%d, %d) is outside visible bounds (0,0) to (%d,%d)",
-                 marker_x, marker_y, container_width, container_height);
-    }
-    
-    ESP_LOGD(tag.c_str(), "GPS marker at (%.6f, %.6f) positioned at pixel (%d, %d)",
-             lat, lon, marker_x, marker_y);
-
-    uint32_t width = lv_obj_get_width(map_container);
-    uint32_t height = lv_obj_get_height(map_container);
-
-    // first the window is scrolled to the new position, then the marker and arrow positions are updated
-    // go get a smooth movement impression
-
-    // Scroll the window panel itself to the center the marker position
-    // Use LV_ANIM_ON if you want a smooth sliding transition on load
-    lv_obj_scroll_to(map_container, marker_x - width/2, marker_y - height/2, LV_ANIM_OFF);
-
-    // update marker object
-    lv_obj_set_pos(marker, marker_x, marker_y);
-
-    // update arrow object
-    lv_obj_set_pos(arrow, arrow_x, arrow_y);
-
+    map_view_set_center(s_map, lat, lon);
     bsp_display_unlock();
- }
+}
 
 /**
  * @brief Clean up map display resources
@@ -665,22 +457,16 @@ void lv_gnss_map_display_cleanup(void)
 {
     bsp_display_lock(0);
 
-    if (tile_images) {
-        free(tile_images);
-        tile_images = NULL;
+    /* Deleting the view destroys its tile cache and stops the loader task. The
+     * route is ours, so it is freed after the view that was drawing it. */
+    if (s_map) {
+        lv_obj_delete(s_map);
+        s_map = NULL;
     }
-    
-    if (map_handle) {
-        map_tiles_cleanup(map_handle);
-        map_handle = NULL;
+    if (s_route) {
+        map_route_free(s_route);
+        s_route = NULL;
     }
-    
-    if (map_container) {
-        lv_obj_delete(map_container);
-        map_container = NULL;
-    }
-    
-    grid_cols = grid_rows = tile_count = 0;
 
     bsp_display_unlock();
 
